@@ -1,6 +1,6 @@
 import {boxNameIn, passwordForBox} from './box-login.js'
-import {findBoxes, probeHost} from './discover.js'
 import {uniqueBoxes, parseBoxChoice} from './guide.js'
+import {findEveryBox, probeEveryBox} from './silent-box.js'
 import {knownBoxes} from './state.js'
 import {openShell} from './telnet.js'
 import {withAdvice} from './ui.js'
@@ -17,7 +17,7 @@ const NOT_FOUND_TIPS = [
   'If the TV shows the Fetch software, Freetvbox is already gone.',
 ]
 
-export const chooseUninstallTarget = async ({ui, find = findBoxes, ...access}) => {
+export const chooseUninstallTarget = async ({ui, find = findEveryBox, ...access}) => {
   for (;;) {
     const boxes = await ui.step('Search this network for Freetvbox',
       async () => labelBoxes({boxes: uniqueBoxes(await find()), ...access}))
@@ -37,7 +37,7 @@ export const chooseUninstallTarget = async ({ui, find = findBoxes, ...access}) =
   }
 }
 
-export const uninstallTargetAt = async ({host, probe = probeHost, ...access}) => {
+export const uninstallTargetAt = async ({host, probe = probeEveryBox, ...access}) => {
   const found = await probe({host, timeoutMs: PROBE_MS}).catch(() => null)
   return found ? labelBox({found, ...access}) : {host, kind: null}
 }

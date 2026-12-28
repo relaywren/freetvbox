@@ -783,6 +783,40 @@ p {
   opacity: 0.35;
 }
 
+.hidden-box {
+  margin-top: 16px;
+}
+
+.hidden-box-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.hidden-box-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.hidden-box h2 {
+  margin: 0;
+  font-size: 17px;
+  text-wrap: balance;
+}
+
+.hidden-box .hint {
+  margin-top: 4px;
+  text-wrap: pretty;
+}
+
+.hidden-box .btn {
+  flex: none;
+}
+
+.hidden-box .address-notice {
+  margin-top: 14px;
+}
+
 .no-box-help {
   margin-top: 16px;
 }
@@ -811,6 +845,11 @@ p {
   margin: 0;
   padding: 10px 14px;
   background: var(--surface-2);
+}
+
+.address-notice .notice.is-plain,
+.address-notice .notice.is-error {
+  margin: 0;
 }
 
 .address-notice .notice.is-error {
@@ -910,7 +949,8 @@ p {
   margin: 14px 0 0;
 }
 
-.step-links {
+.step-links,
+.log-links {
   display: flex;
   gap: 24px;
 }
@@ -1115,6 +1155,10 @@ p {
 .notice-text {
   margin: 0;
   color: var(--text-1);
+}
+
+.notice-text + .notice-text {
+  margin-top: 6px;
 }
 
 .phase.is-running .phase-icon {

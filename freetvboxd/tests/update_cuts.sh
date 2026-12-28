@@ -144,7 +144,7 @@ cut_setup() {
   sed -e "s#/root/freetvbox#$root/home#g" -e "s#/tmp/sda1#$root/disk#g" \
     -e "s#^watchdog_run=.*#watchdog_run=$root/run#" $source_script > $root/home/update.sh
   sed -e "s#/root/freetvbox#$root/home#g" -e "s#/tmp/sda1#$root/disk#g" \
-    -e "s#/dev/sda1#$root/dev/sda1#g" -e "s#/proc/modules#$root/modules#g" \
+    -e "s#/dev/sda#$root/dev/sda#g" -e "s#/sys/block#$root/sys/block#g" -e "s#/proc/modules#$root/modules#g" \
     -e "s#^update_boot_seconds=.*#update_boot_seconds=77#" \
     $repo/boot-hook/boot.sh > $root/home/boot.sh
   echo wakeup_drv > $root/modules

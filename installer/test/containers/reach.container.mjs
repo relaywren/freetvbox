@@ -114,6 +114,40 @@ test('a VPN route to all of 10.x does not get in the way', async () => {
   }
 })
 
+const withOldCard = async ({address, isUp}, work) => {
+  inSpace('computer', 'ip', 'link', 'add', 'old0', 'type', 'veth', 'peer', 'name', 'old0-peer')
+  inSpace('computer', 'ip', 'addr', 'add', address, 'dev', 'old0')
+  if (isUp) inSpace('computer', 'ip', 'link', 'set', 'old0', 'up')
+  try {
+    return await work()
+  } finally {
+    inSpace('computer', 'ip', 'link', 'del', 'old0')
+  }
+}
+
+test('an address in the range of the box on a card that is down does not stop anything', async () => {
+  const kept = await withOldCard({address: '10.204.236.5/24'}, async () => {
+    assert.equal((await reach()).host, HOME)
+    return inSpace('computer', 'ip', '-4', 'addr', 'show', 'dev', 'old0').stdout
+  })
+  assert.match(kept, /inet 10\.204\.236\.5\/24/)
+  assert.equal(hasSecond(), false)
+})
+
+test('an unplugged card that keeps its route is named, and nothing is added', async () => {
+  await withOldCard({address: '10.204.236.5/24', isUp: true}, async () => {
+    assert.match(inSpace('computer', 'ip', 'link', 'show', 'old0').stdout, /NO-CARRIER/)
+    assert.deepEqual(await reach(), {failure: 'other-card'})
+    assert.equal(hasSecond(), false)
+  })
+})
+
+test('an unplugged card with the mask of all 10.x does not stop the connection', async () => {
+  await withOldCard({address: '10.204.236.5/8', isUp: true}, async () => {
+    assert.equal((await reach()).host, HOME)
+  })
+})
+
 test('a killed installer leaves no address', async () => {
   router.process.kill()
   const {child} = startReach()

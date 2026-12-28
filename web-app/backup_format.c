@@ -44,8 +44,8 @@ struct number_field {
   int high;
 };
 
-static const char *const left_out_settings[] = {"away_from_home", "share_tuners", "resolution",
-  "picture_rate", "intro_hold_ms"};
+static const char *const left_out_settings[] = {"away_from_home", "share_tuners",
+  "share_tuner_count", "resolution", "picture_rate", "intro_hold_ms"};
 static const char *const key_names[] = {
   "up", "down", "left", "right", "ok", "back", "volup", "voldown", "mute", "text",
 };

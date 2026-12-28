@@ -18,13 +18,14 @@ ip link set home up
 plug_in router
 plug_in computer
 plug_in box 0c:56:5c:00:1a:2b
+plug_in box2 0c:56:5c:00:3c:4d
+in_space box2 ip link set eth0 down
 
 in_space router ip addr add 192.168.1.1/24 dev eth0
 in_space computer ip addr add 192.168.1.20/24 dev eth0
 in_space computer ip route add default via 192.168.1.1
 in_space box ip addr add $BOX_ADDRESS/8 dev eth0
 
-for folder in proc sys dev; do mount --rbind /$folder /box/$folder; done
 cat > /box/login.sh <<'LOGIN'
 #!/bin/sh
 printf 'M616T login: '
@@ -32,7 +33,12 @@ read -r name
 PS1='# ' exec /bin/sh -i
 LOGIN
 chmod 755 /box/login.sh
-in_space box chroot /box /bin/busybox telnetd -p 23 -l /login.sh
+cp -a /box /box2
+for root in box box2; do
+  for folder in proc sys dev; do mount --rbind /$folder /$root/$folder; done
+  in_space $root sh -c "mount -t sysfs sysfs /$root/sys &&
+    chroot /$root /bin/busybox telnetd -p 23 -l /login.sh"
+done
 
 mkdir -p /var/lib/misc /run
 touch /var/lib/misc/udhcpd.leases
@@ -44,5 +50,7 @@ lease_file /var/lib/misc/udhcpd.leases
 opt subnet 255.255.255.0
 opt router 192.168.1.1
 DHCP
+sed 's/^end .*/end 192.168.1.60/' /run/udhcpd.conf > /run/udhcpd-two.conf
 sleep 2
-exec node --test --test-concurrency=1 --test-reporter=spec ${ONLY:+--test-name-pattern="$ONLY"} /installer/test/containers/reach.container.mjs
+exec node --test --test-concurrency=1 --test-reporter=spec ${ONLY:+--test-name-pattern="$ONLY"} \
+  /installer/test/containers/${FILES:-reach.container.mjs /installer/test/containers/hidden.container.mjs}

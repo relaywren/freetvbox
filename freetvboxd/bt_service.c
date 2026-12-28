@@ -18,6 +18,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "bt_bond.h"
+#include "bsa_sizes.h"
 #include "bt_audio.h"
 #include "bt_bsa.h"
 #include "bt_connect_scan.h"
@@ -168,6 +169,7 @@ static int seed(int argc, char **argv);
 static int watch(void);
 static int send_command(const char *command);
 static int start_bluetooth(void);
+static int battery_requests_fit = 1;
 static void load_modules(void);
 static void load_module(const char *name);
 static void make_device(void);
@@ -282,7 +284,7 @@ int bt_service_main(int argc, char **argv) {
   pthread_mutex_unlock(&bt.lock);
   load_gatt_cache();
   send_pad_buttons(0);
-  if (start_bluetooth()) {
+  if (!bsa_sizes_fit(BSA_PART_CORE) || start_bluetooth()) {
     say("UNAVAILABLE");
     if (after_restart) return 3;
   } else {
@@ -508,6 +510,8 @@ static int enable_controller(void) {
 }
 
 static int enable_ble_client(void) {
+  battery_requests_fit = bsa_sizes_fit(BSA_PART_BLE);
+  if (!battery_requests_fit) return 1;
   struct bsa_dummy enable;
   BSA_BleEnableInit(&enable);
   const uint16_t enabled = BSA_BleEnable(&enable);
@@ -1096,6 +1100,7 @@ static void keep_keys(struct bt_bond *fresh, const struct bt_bond *kept) {
 }
 
 static void run_battery(long long now) {
+  if (!battery_requests_fit) return;
   pthread_mutex_lock(&bt.lock);
   const enum battery_phase phase = bt.battery_phase;
   if (phase != BATTERY_IDLE && phase != BATTERY_WANTED && now >= bt.battery_deadline) {

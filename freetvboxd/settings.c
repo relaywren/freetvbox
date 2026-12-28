@@ -7,6 +7,7 @@
 #include "recording_rules.h"
 #include "settings.h"
 #include "timeshift_rules.h"
+#include "tuner_sharing.h"
 #include "ui_pip_rules.h"
 #include "ui_playback_rules.h"
 #include "ui_radio_rules.h"
@@ -79,6 +80,7 @@
 #define MAKE_ROOM_KEY "make_room"
 #define KEEP_DELETED_KEY "keep_deleted"
 #define SHARE_TUNERS_KEY "share_tuners"
+#define SHARE_TUNER_COUNT_KEY "share_tuner_count"
 #define AUTO_DELETE_WATCHED_KEY "auto_delete_watched"
 #define PLAY_NEXT_EPISODE_KEY "play_next_episode"
 #define WATCH_CHANNELS_KEY "watch_channels"
@@ -152,6 +154,7 @@ static volatile int skip_forward_seconds = UI_SKIP_FORWARD_DEFAULT;
 static volatile int make_room = 1;
 static volatile int keep_deleted = 1;
 static volatile int share_tuners;
+static volatile int share_tuner_count = TUNER_SHARING_DEFAULT;
 static volatile int auto_delete_watched;
 static volatile int play_next_episode = 1;
 static volatile int watch_channels = RECORDING_CHANNELS_BOTH;
@@ -283,6 +286,7 @@ static void load_value(const char *key, int value) {
   if (!strcmp(key, MAKE_ROOM_KEY)) make_room = value != 0;
   if (!strcmp(key, KEEP_DELETED_KEY)) keep_deleted = value != 0;
   if (!strcmp(key, SHARE_TUNERS_KEY)) share_tuners = value != 0;
+  if (!strcmp(key, SHARE_TUNER_COUNT_KEY)) share_tuner_count = tuner_sharing_count(value);
   if (!strcmp(key, AUTO_DELETE_WATCHED_KEY)) auto_delete_watched = value != 0;
   if (!strcmp(key, PLAY_NEXT_EPISODE_KEY)) play_next_episode = value != 0;
   if (!strcmp(key, WATCH_CHANNELS_KEY)) watch_channels = valid_watch_channels(value);
@@ -950,6 +954,17 @@ void settings_set_share_tuners(int enabled) {
   pthread_mutex_unlock(&settings_lock);
 }
 
+int settings_share_tuner_count(void) {
+  return share_tuner_count;
+}
+
+void settings_set_share_tuner_count(int count) {
+  pthread_mutex_lock(&settings_lock);
+  share_tuner_count = tuner_sharing_count(count);
+  write_file();
+  pthread_mutex_unlock(&settings_lock);
+}
+
 int settings_auto_delete_watched(void) {
   return auto_delete_watched;
 }
@@ -1085,6 +1100,7 @@ static void fill_settings(FILE *file) {
   fprintf(file, "%s=%d\n", MAKE_ROOM_KEY, make_room);
   fprintf(file, "%s=%d\n", KEEP_DELETED_KEY, keep_deleted);
   fprintf(file, "%s=%d\n", SHARE_TUNERS_KEY, share_tuners);
+  fprintf(file, "%s=%d\n", SHARE_TUNER_COUNT_KEY, share_tuner_count);
   fprintf(file, "%s=%d\n", AUTO_DELETE_WATCHED_KEY, auto_delete_watched);
   fprintf(file, "%s=%d\n", PLAY_NEXT_EPISODE_KEY, play_next_episode);
   fprintf(file, "%s=%d\n", WATCH_CHANNELS_KEY, watch_channels);

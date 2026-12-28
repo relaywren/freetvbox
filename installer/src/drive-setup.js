@@ -124,9 +124,11 @@ const LOST_ADVICE = 'The set-up can still be running on the box. Leave the box o
   'minutes, then run install again.'
 const STOPPED_PART_WAY = `The drive isn't ready yet. ${RESTART}`
 
-const NOT_EMPTY = ['The hard drive in this box isn\'t empty.', `${NEVER_ERASES} If it's an old ` +
-  'drive, keep what you want from it, then erase it on a computer. If it\'s the drive that ' +
-  `came with the box, don't erase it. Guide: ${DRIVE_GUIDE}`]
+const NOT_EMPTY = ['The hard drive in this box isn\'t empty, and the installer can\'t use it as it is.',
+  `${NEVER_ERASES} If it's the drive that came with the box, don't wipe it: start a discussion ` +
+  'on GitHub. If it\'s another drive, keep what you want from it, then wipe all of it on a ' +
+  'computer. A quick format or deleted partitions leave old data behind, so they aren\'t ' +
+  `enough. Guide: ${DRIVE_GUIDE}`]
 
 export const PROBLEMS = {
   'no-drive': ['The box has no internal hard drive; Freetvbox needs one for TV recordings.',
@@ -177,7 +179,7 @@ export const shortProblemOf = (error) => {
   const code = error?.code
   if (typeof code !== 'string' || !code.startsWith('drive-')) return null
   const [message] = PROBLEMS[code.slice('drive-'.length)] ?? UNKNOWN
-  if (message === NOT_EMPTY[0]) return 'Hard drive isn’t empty'
+  if (message === NOT_EMPTY[0]) return 'Can’t use this hard drive'
   return code === 'drive-no-drive' ? 'No hard drive found' : 'Hard drive problem'
 }
 

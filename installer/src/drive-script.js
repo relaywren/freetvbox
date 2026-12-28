@@ -240,7 +240,7 @@ hash_of() {
 write_mark() {
   rm -f $work/mark
   { echo "$mark"; dd if=/dev/zero bs=4096 count=1 2> /dev/null; } > $work/mark
-  dd if=$work/mark of=$disk bs=4096 seek=@MARK_BLOCK@ count=1 conv=notrunc 2> /dev/null || stop write-failed
+  dd if=$work/mark of=$disk bs=4096 seek=@MARK_BLOCK@ count=1 2> /dev/null || stop write-failed
   settle
   read_mark
   [ $marked = yes ] || stop write-failed
@@ -284,7 +284,7 @@ finish_file_system() {
   elif [ "$name" = XFSB ] && [ "$(byte_at $part 126)" = 001 ]; then
     echo "STAGE write"
     require_same_drive
-    dd if=/dev/zero of=$part bs=4096 count=1 conv=notrunc 2> /dev/null || stop write-failed
+    dd if=/dev/zero of=$part bs=4096 count=1 2> /dev/null || stop write-failed
     settle
     format
   elif [ "$name" = XFSB ]; then
@@ -330,7 +330,7 @@ remove_mark() {
   check_drive
   [ $marked = yes ] || stop changed
   require_our_table
-  dd if=/dev/zero of=$disk bs=4096 seek=@MARK_BLOCK@ count=1 conv=notrunc 2> /dev/null || stop write-failed
+  dd if=/dev/zero of=$disk bs=4096 seek=@MARK_BLOCK@ count=1 2> /dev/null || stop write-failed
   settle
   [ "$(hash_of $disk 4096 @MARK_BLOCK@ 1)" = @ZERO_BLOCK@ ] || stop write-failed
 }

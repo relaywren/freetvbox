@@ -499,7 +499,7 @@ test('a restore with nothing to name shows a message', {skip}, async () => {
 test('the Plex and Jellyfin page turns on and off, and its row in Recordings follows', {skip}, async () => {
   const {context, page} = await openPage('settings/plex-and-jellyfin')
   await page.route('**/api/v1/media', (route) => route.fulfill({json: {playlist: '',
-    live_channel: '9HD Sydney', live_in_app: true}}))
+    live_channel: '9HD Sydney', live_in_app: true, app_channels: ['9HD Sydney', 'ABC TV']}}))
   const open = (route) => page.evaluate((hash) => { location.hash = hash }, route)
   const rowValue = async () => {
     await open('settings/recordings')
@@ -509,12 +509,22 @@ test('the Plex and Jellyfin page turns on and off, and its row in Recordings fol
     return value
   }
   await page.click('#tuner-sharing button:text-is("Turn on")')
-  await page.waitForSelector('.tuner-sharing-now:text-is("In use now: 9HD Sydney")')
+  await page.waitForSelector('.tuner-sharing-now:text-is("In use now: 9HD Sydney, ABC TV")')
   assert.equal(await page.textContent('.tuner-sharing-address'), '127.0.0.1')
   assert.equal(await rowValue(), 'On')
+  const count = page.locator('#tuner-sharing select')
+  assert.equal(await count.inputValue(), '0')
+  for (const index of ['3', '0', '2', '2']) {
+    await count.selectOption(index)
+    await waitUntil(page, (wanted) => {
+      const field = document.querySelector('#tuner-sharing select')
+      return field.value === wanted && !field.disabled
+    }, index)
+  }
   await page.click('#tuner-sharing button:text-is("Turn off")')
   await page.waitForSelector('#tuner-sharing button:text-is("Turn on")')
   assert.equal(await page.locator('.tuner-sharing-address').count(), 0)
+  assert.equal(await count.count(), 0)
   assert.equal(await rowValue(), 'Off')
   await context.close()
 })

@@ -33,6 +33,7 @@ static const char *keys_path(void) {
 static void test_first_run_adopts_fetch_remote(void);
 static void test_first_run_bluetooth_adopts_fetch_remote(void);
 static void test_first_run_late_bluetooth_adopts_fetch_remote(void);
+static void test_first_run_web_key_finishes(void);
 static void test_relearn_exit_cancels_from_any_remote(void);
 static void test_relearn_bluetooth_key_is_not_learned(void);
 static void test_relearn_bluetooth_key_keeps_set_up_open(void);
@@ -65,6 +66,7 @@ int main(void) {
   remove(KEYS_PATH);
   run_in_child(test_first_run_bluetooth_adopts_fetch_remote);
   run_in_child(test_first_run_late_bluetooth_adopts_fetch_remote);
+  run_in_child(test_first_run_web_key_finishes);
   run_in_child(test_learned_key_name_pushes_learned_code);
   run_in_child(test_key_names_inject_keys);
   run_in_child(test_held_keys_never_reach_set_up);
@@ -113,6 +115,24 @@ static void test_first_run_bluetooth_adopts_fetch_remote(void) {
   expect(remote_learn_code(BLUETOOTH_UP) == 1, test, "Bluetooth Up finishes learning");
   expect(!remote_learning(), test, "learning stops");
   expect(remote_translate(FETCH_UP) == UI_KEY_UP, test, "Fetch Up translates");
+  remove(KEYS_PATH);
+}
+
+static int captures_no_button(void) {
+  return 0;
+}
+
+static void test_first_run_web_key_finishes(void) {
+  const char *test = "first run web key finishes";
+  struct remote_signal signal = {0};
+  expect(!remote_load(KEYS_PATH), test, "no keys file loads as unlearned");
+  remote_learning_start();
+  expect(remote_learning_wanted() == UI_KEY_UP, test, "first step wants Up");
+  expect(!remote_push_key_name("down"), test, "another web key is accepted");
+  expect(remote_pop_button(&signal, captures_no_button), test, "the web key arrives");
+  expect(remote_learn_code(signal.code) == 1 && !remote_learning(), test, "the set-up ends");
+  expect(remote_load(KEYS_PATH), test, "the next start needs no set-up");
+  expect(remote_translate(FETCH_UP) == UI_KEY_UP, test, "Fetch Up works after it");
   remove(KEYS_PATH);
 }
 

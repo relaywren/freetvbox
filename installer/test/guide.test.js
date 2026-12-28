@@ -26,9 +26,9 @@ const serviceBox = (host) => ({host, kind: 'service-mode'})
 test('Service Mode steps name the screen, the time limit and the full key order of each remote', () => {
   const [numbers, button123] = REMOTES.map((remote) => serviceModeSteps(remote).join(' '))
   for (const text of [numbers, button123]) assert.match(text, /Welcome to Fetch.*14 seconds/)
-  assert.match(numbers, /Up, Down, Left, Right, 6, 9, 1, 5, Red/)
+  assert.match(numbers, /Up, Down, Left, Right, 6, 9, 1, 5, Red.*ring around OK/)
   assert.doesNotMatch(numbers, /123/)
-  assert.match(button123, /Right\. Cover [^.]*123\. Uncover it and press 6, 9, 1, 5 .* Cover it again and press 123\. Uncover it and press Red\./)
+  assert.match(button123, /Right on the ring around OK, before you press 123\. Cover [^.]*123\. Uncover it and press 6, 9, 1, 5 .* Cover it again and press 123\. Uncover it and press Red\./)
 })
 
 test('the command warns about the number keys before it waits for the box', async () => {

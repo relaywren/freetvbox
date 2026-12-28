@@ -42,11 +42,27 @@ test('the address comes, and goes when the installer ends', async () => {
   assert.equal(await ended, 0)
 })
 
+const wide = '10.0.0.88'
+const showsWide = () => spawnSync('ip', ['-4', 'addr', 'show', 'eth0']).stdout.toString()
+  .includes(`inet ${wide}/8`)
+
+test('the address of the factory server gets the mask of all 10.x, beside a home 10.0.0.x', async () => {
+  spawnSync('ip', ['addr', 'add', '10.0.0.5/24', 'dev', 'eth0'])
+  const watched = startWatched()
+  const ended = start(helper({pid: watched.pid, address: wide}))
+  assert.equal(await within({seconds: 20, check: showsWide}), true)
+  assert.equal(await start(helper({pid: watched.pid, address: wide})), 22)
+  watched.stdin.end()
+  assert.equal(await ended, 0)
+  assert.equal(showsWide(), false)
+  spawnSync('ip', ['addr', 'del', '10.0.0.5/24', 'dev', 'eth0'])
+})
+
 test('an old address goes in the same step, but not a saved one or one of the router', async () => {
   const folder = '/WindowsPowerShell/v1.0/Modules/NetTCPIP'
   const record = '/tmp/old-address'
   fs.mkdirSync(folder, {recursive: true})
-  const attempt = async ({origin = 'Manual', saved = false, prefix = 24, isBroken = false}) => {
+  const attempt = async ({origin = 'Manual', saved = false, prefix = 24, isBroken = false, address = '10.7.7.7'}) => {
     fs.writeFileSync(record, '')
     fs.writeFileSync(`${folder}/NetTCPIP.psm1`, `
 function Get-NetIPAddress { [CmdletBinding()] param($IPAddress, $InterfaceIndex, $PolicyStore)
@@ -60,7 +76,7 @@ function Remove-NetIPAddress { [CmdletBinding(SupportsShouldProcess)]
   param($IPAddress, $InterfaceIndex, $PolicyStore)
   [IO.File]::WriteAllText('${record}', "$IPAddress $InterfaceIndex $PolicyStore") }`)
     const watched = startWatched()
-    const old = {card, address: '10.7.7.7'}
+    const old = {card, address}
     assert.equal(await start(helper({pid: watched.pid, seconds: 1, old})), 0)
     watched.kill()
     return fs.readFileSync(record, 'utf8')
@@ -70,6 +86,8 @@ function Remove-NetIPAddress { [CmdletBinding(SupportsShouldProcess)]
   assert.equal(await attempt({saved: true}), '')
   assert.equal(await attempt({prefix: 8}), '')
   assert.equal(await attempt({isBroken: true}), '')
+  assert.equal(await attempt({address: wide, prefix: 8}), `${wide} ${card} ActiveStore`)
+  assert.equal(await attempt({address: wide}), '')
 })
 
 test('the address goes at the limit', async () => {

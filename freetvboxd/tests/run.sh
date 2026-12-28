@@ -9,7 +9,7 @@ settings_sources="freetvboxd/settings.c freetvboxd/durable_file.c freetvboxd/dur
   freetvboxd/no_use.c freetvboxd/recording_rules.c freetvboxd/timeshift_rules.c \
   ui/ui_playback_rules.c"
 player_parts="freetvboxd/vendor_call_log.c freetvboxd/player_wishes.c freetvboxd/monotonic.c \
-  freetvboxd/growing_recording.c freetvboxd/sha256.c"
+  freetvboxd/growing_recording.c freetvboxd/sha256.c freetvboxd/tuner_layout.c"
 
 main() {
   mkdir -p $out build/tests
@@ -70,6 +70,19 @@ compile_tests() {
     freetvboxd/channel_scan_rules.c ui/ui_health.c freetvboxd/cjson/cJSON.c -lpthread -lm
   compile lock_gate_test -Ifreetvboxd freetvboxd/tests/lock_gate_test.c freetvboxd/lock_gate.c \
     freetvboxd/pace.c
+  compile copy_protection_test -Ifreetvboxd freetvboxd/tests/copy_protection_test.c \
+    freetvboxd/copy_protection.c
+  compile input_shape_test -Ifreetvboxd -Iui freetvboxd/tests/input_shape_test.c \
+    freetvboxd/input_shape.c freetvboxd/remote.c freetvboxd/monotonic.c -lpthread
+  compile fetch_keymap_test -Ifreetvboxd -Iui freetvboxd/tests/fetch_keymap_test.c \
+    freetvboxd/fetch_keymap.c freetvboxd/remote.c freetvboxd/monotonic.c -lpthread
+  compile maker_places_test -Ifreetvboxd freetvboxd/tests/maker_places_test.c \
+    freetvboxd/maker_places.c freetvboxd/maker_code.c
+  compile maker_features_test -Ifreetvboxd freetvboxd/tests/maker_features_test.c \
+    freetvboxd/maker_features.c freetvboxd/maker_places.c freetvboxd/maker_code.c \
+    freetvboxd/nexus_sizes.c freetvboxd/struct_size.c freetvboxd/bsa_sizes.c -lpthread
+  compile tuner_layout_test -Ifreetvboxd freetvboxd/tests/tuner_layout_test.c \
+    freetvboxd/tuner_layout.c
   compile lock_search_test -Ifreetvboxd freetvboxd/tests/lock_search_test.c \
     freetvboxd/lock_search.c -lpthread
   compile child_output_test -Ifreetvboxd freetvboxd/tests/child_output_test.c \
@@ -116,7 +129,10 @@ compile_tests() {
   compile guide_grab_test -Ifreetvboxd freetvboxd/tests/guide_grab_test.c freetvboxd/guide_grab.c \
     freetvboxd/cjson/cJSON.c
   compile outside_stream_test -Ifreetvboxd freetvboxd/tests/outside_stream_test.c \
-    freetvboxd/outside_stream.c freetvboxd/recording_sharing.c -lpthread
+    freetvboxd/outside_stream.c freetvboxd/outside_stream_rules.c freetvboxd/guide_grab.c \
+    freetvboxd/recording_sharing.c freetvboxd/cjson/cJSON.c -lpthread
+  compile outside_stream_rules_test -Ifreetvboxd freetvboxd/tests/outside_stream_rules_test.c \
+    freetvboxd/outside_stream_rules.c freetvboxd/guide_grab.c freetvboxd/cjson/cJSON.c
   compile output_format_test -Ifreetvboxd -Iui freetvboxd/tests/output_format_test.c \
     freetvboxd/output_format.c
   compile display_output_test '-DPICTURE_REST_SWITCH="/dev/null"' -Ifreetvboxd -Iui freetvboxd/tests/display_output_test.c \
@@ -129,6 +145,10 @@ compile_tests() {
     freetvboxd/board_switch.c
   compile cec_test -Ifreetvboxd -Iui freetvboxd/tests/cec_test.c freetvboxd/cec_messages.c \
     freetvboxd/bt_keymap.c freetvboxd/remote.c freetvboxd/monotonic.c -lpthread
+  compile cec_outbox_test -Ifreetvboxd -Iui freetvboxd/tests/cec_outbox_test.c \
+    freetvboxd/cec_messages.c freetvboxd/bt_keymap.c freetvboxd/remote.c \
+    freetvboxd/monotonic.c freetvboxd/tv_ask_plan.c freetvboxd/tv_follow.c \
+    freetvboxd/tv_power_report.c -lpthread
   compile voice_sbc_test -Ifreetvboxd freetvboxd/tests/voice_sbc_test.c freetvboxd/voice_sbc.c \
     freetvboxd/sha256.c
   compile voice_clip_test -Ifreetvboxd freetvboxd/tests/voice_clip_test.c freetvboxd/voice_clip.c \
@@ -279,14 +299,17 @@ compile_tests() {
   compile player_tempo_test -DPLAYBACK_TEMPO_SWITCHED_ON=1 -Ifreetvboxd -Iui \
     freetvboxd/tests/player_tempo_test.c freetvboxd/tests/player_stubs.c \
     freetvboxd/surround_sound.c freetvboxd/playback_tempo.c freetvboxd/playback_tempo_rules.c \
+    freetvboxd/tests/maker_pretend.c freetvboxd/maker_places.c freetvboxd/maker_code.c \
     freetvboxd/timeshift_rules.c $player_parts -lpthread
   compile film_pause_test -DPLAYBACK_TEMPO_SWITCHED_ON=1 -Ifreetvboxd -Iui \
     freetvboxd/tests/film_pause_test.c freetvboxd/tests/player_stubs.c \
     freetvboxd/surround_sound.c freetvboxd/playback_tempo.c freetvboxd/playback_tempo_rules.c \
+    freetvboxd/tests/maker_pretend.c freetvboxd/maker_places.c freetvboxd/maker_code.c \
     freetvboxd/timeshift_rules.c $player_parts -lpthread
   compile live_pause_test -DPLAYBACK_TEMPO_SWITCHED_ON=1 -Ifreetvboxd -Iui \
     freetvboxd/tests/live_pause_test.c freetvboxd/tests/player_stubs.c \
     freetvboxd/surround_sound.c freetvboxd/playback_tempo.c freetvboxd/playback_tempo_rules.c \
+    freetvboxd/tests/maker_pretend.c freetvboxd/maker_places.c freetvboxd/maker_code.c \
     freetvboxd/timeshift_rules.c $player_parts -lpthread
   compile player_orders_test -include freetvboxd/tests/pretend_time.h \
     -DPLAYBACK_TEMPO_SWITCHED_ON=1 -Ifreetvboxd -Iui freetvboxd/tests/player_orders_test.c \
@@ -294,6 +317,7 @@ compile_tests() {
     freetvboxd/tests/player_stubs.c freetvboxd/player.c freetvboxd/vendor_player.c \
     freetvboxd/own_stream_player.c freetvboxd/own_stream_retry.c freetvboxd/pip_rules.c \
     freetvboxd/surround_sound.c freetvboxd/playback_tempo.c freetvboxd/playback_tempo_rules.c \
+    freetvboxd/tests/maker_pretend.c freetvboxd/maker_places.c freetvboxd/maker_code.c \
     freetvboxd/timeshift_rules.c $player_parts -lpthread
   compile player_place_test -include freetvboxd/tests/pretend_time.h \
     -DPLAYBACK_TEMPO_SWITCHED_ON=1 -Ifreetvboxd -Iui freetvboxd/tests/player_place_test.c \
@@ -301,6 +325,7 @@ compile_tests() {
     freetvboxd/tests/player_stubs.c freetvboxd/player.c freetvboxd/vendor_player.c \
     freetvboxd/own_stream_player.c freetvboxd/own_stream_retry.c freetvboxd/pip_rules.c \
     freetvboxd/surround_sound.c freetvboxd/playback_tempo.c freetvboxd/playback_tempo_rules.c \
+    freetvboxd/tests/maker_pretend.c freetvboxd/maker_places.c freetvboxd/maker_code.c \
     freetvboxd/timeshift_rules.c $player_parts -lpthread
   compile player_growing_test -include freetvboxd/tests/pretend_time.h \
     -DPLAYBACK_TEMPO_SWITCHED_ON=1 -Ifreetvboxd -Iui freetvboxd/tests/player_growing_test.c \
@@ -308,6 +333,7 @@ compile_tests() {
     freetvboxd/tests/player_stubs.c freetvboxd/player.c freetvboxd/vendor_player.c \
     freetvboxd/own_stream_player.c freetvboxd/own_stream_retry.c freetvboxd/pip_rules.c \
     freetvboxd/surround_sound.c freetvboxd/playback_tempo.c freetvboxd/playback_tempo_rules.c \
+    freetvboxd/tests/maker_pretend.c freetvboxd/maker_places.c freetvboxd/maker_code.c \
     freetvboxd/timeshift_rules.c $player_parts -lpthread
   compile vendor_player_test -Ifreetvboxd -Iui freetvboxd/tests/vendor_player_test.c \
     freetvboxd/tests/player_stubs.c freetvboxd/timeshift_readers.c $player_parts -lpthread
@@ -329,6 +355,9 @@ compile_tests() {
     freetvboxd/playback_tempo_rules.c
   compile backtrack_rules_test -Iui freetvboxd/tests/backtrack_rules_test.c \
     ui/ui_backtrack_rules.c
+  compile address_rules_test -Iui freetvboxd/tests/address_rules_test.c ui/ui_address_rules.c
+  compile fixed_address_test -Ifreetvboxd -Iui freetvboxd/tests/fixed_address_test.c \
+    ui/ui_address_rules.c freetvboxd/durable_file.c freetvboxd/cjson/cJSON.c -lpthread
   compile network_rules_test -Iui freetvboxd/tests/network_rules_test.c ui/ui_network_rules.c
   compile up_next_rules_test -Iui freetvboxd/tests/up_next_rules_test.c ui/ui_up_next_rules.c
   compile media_rules_test -Iui freetvboxd/tests/media_rules_test.c ui/ui_media_rules.c \
@@ -651,11 +680,13 @@ run_32_bit_clock_tests() {
   fi
   docker run --rm --cap-add SYS_ADMIN --security-opt apparmor=unconfined -v "$PWD":/v \
     freetvbox-re sh /v/freetvboxd/tests/clock_wrap_arm.sh
+  docker run --rm -v "$PWD":/v freetvbox-re sh /v/freetvboxd/tests/maker_library_arm.sh
 }
 
 run_watchdog_test() {
   if command -v docker > /dev/null; then
     sh tools/box-shell/run.sh
+    sh tools/box-network/run.sh
     docker run --rm -v "$PWD":/v alpine:3 sh /v/freetvboxd/tests/watchdog_test.sh
     docker run --rm -v "$PWD":/v alpine:3 sh /v/freetvboxd/tests/update_runner_test.sh
     docker run --rm -v "$PWD":/v alpine:3 sh /v/freetvboxd/tests/update_script_restore_test.sh

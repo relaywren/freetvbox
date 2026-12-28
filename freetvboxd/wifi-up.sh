@@ -136,10 +136,18 @@ join_with_password() {
   $wl -i wlan0 join "$1" imode bss amode "$4"
 }
 
+requested_address() {
+  sed -n "s/^$1=//p" "${FREETVBOX_FIXED_CONF:-/root/freetvbox/fixed-address.conf}" 2>/dev/null |
+    awk -F. 'NR == 1 { if (NF != 4) exit
+      for (i = 1; i <= 4; i++) if ($i !~ /^[0-9]+$/ || $i > 255) exit
+      print "-r " $0 }'
+}
+
 start_dhcp() {
   [ -f $vendor_dhcp_pid ] && kill "$(cat $vendor_dhcp_pid)" 2>/dev/null
   [ -f $dhcp_pid ] && kill "$(cat $dhcp_pid)" 2>/dev/null
-  udhcpc -i wlan0 -b -t 5 -T 3 -A 30 -s $dhcp_script -x "hostname:$(hostname)" -p $dhcp_pid
+  udhcpc -i wlan0 -b -t 5 -T 3 -A 30 -s $dhcp_script \
+    -x "hostname:$(hostname)" $(requested_address wlan0) -p $dhcp_pid
 }
 
 ethernet_up() {

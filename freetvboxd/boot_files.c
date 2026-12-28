@@ -18,7 +18,9 @@
 #define SWITCH_FILE "/tmp/sda1/freetvbox/boot-files.enabled"
 #define UNINSTALL_SCRIPT_FILE "/root/freetvbox/uninstall.sh"
 #define LOG_CAP_SCRIPT_FILE "/tmp/sda1/freetvbox/log-cap.sh"
+#define FIXED_ADDRESS_FILE "/root/freetvbox/fixed-address.conf"
 #define SELF_CHECK_TEXT 64
+#define DHCP_SCRIPT_SELF_CHECK_ANSWER "udhcpc.script ok"
 #define UPDATE_SCRIPT_LAST_LINE "main \"$@\""
 
 static const struct boot_files_paths box_paths = {
@@ -34,6 +36,12 @@ static const struct update_script_paths update_script_box_paths = {
   .trial = "/root/freetvbox/update/trial",
 };
 
+static const struct update_script_paths dhcp_script_box_paths = {
+  .script = "/root/freetvbox/udhcpc.script",
+  .kept = "/root/freetvbox/udhcpc.script.previous",
+  .trial = "/root/freetvbox/update/trial",
+};
+
 static boot_files_healthy_fn healthy_source;
 
 static void *install_when_settled(void *argument);
@@ -43,6 +51,7 @@ static int install_screen(const char *program, const char *screen);
 static int room_for_screen(const char *screen, size_t size);
 static int install_script(const char *script, const char *text, size_t size);
 static int update_script_ready(const char *path);
+static int self_check_answers(const char *path, const char *wanted);
 static int keep_running_copy(const struct update_script_paths *paths);
 static int update_script_whole(const char *path);
 static int ends_with_line(const char *data, size_t size, const char *line);
@@ -87,6 +96,30 @@ int boot_files_install_update_script(const struct update_script_paths *paths, co
   return 1;
 }
 
+int boot_files_install_dhcp_script(void) {
+  const int result = boot_files_replace_dhcp_script(&dhcp_script_box_paths, dhcp_script,
+    dhcp_script_size);
+  printf("FREETVBOXD DHCP_SCRIPT RESULT=%d\n", result);
+  return result;
+}
+
+int boot_files_replace_dhcp_script(const struct update_script_paths *paths, const char *text,
+  size_t size) {
+  if (access(paths->trial, F_OK) == 0 || !size) return BOOT_FILES_FAILED;
+  if (same_contents(paths->script, text, size)) return 0;
+  char staged[PATH_TEXT];
+  snprintf(staged, sizeof staged, "%s.check", paths->script);
+  if (write_new(staged, text, size, 0755)) return BOOT_FILES_FAILED;
+  const int ready = parses(staged) && self_check_answers(staged, DHCP_SCRIPT_SELF_CHECK_ANSWER);
+  const int keeps_old = access(paths->script, F_OK) == 0 && parses(paths->script);
+  if (!ready || (keeps_old && copy_file(paths->script, paths->kept)) ||
+    rename(staged, paths->script)) {
+    unlink(staged);
+    return BOOT_FILES_FAILED;
+  }
+  disk_flush(paths->script);
+  return 1;
+}
 
 void boot_files_start(boot_files_healthy_fn healthy) {
   healthy_source = healthy;
@@ -101,6 +134,7 @@ static void *install_when_settled(void *argument) {
   while (!healthy_source()) sleep(HEALTH_POLL_SECONDS);
   if (updates_installing()) return NULL;
   install_update_scripts();
+  if (access(FIXED_ADDRESS_FILE, F_OK) == 0) boot_files_install_dhcp_script();
   if (boot_files_wanted) install_boot_files();
   return NULL;
 }
@@ -156,7 +190,10 @@ static int install_script(const char *script, const char *text, size_t size) {
 }
 
 static int update_script_ready(const char *path) {
-  if (!update_script_whole(path)) return 0;
+  return update_script_whole(path) && self_check_answers(path, UPDATE_SCRIPT_SELF_CHECK_ANSWER);
+}
+
+static int self_check_answers(const char *path, const char *wanted) {
   char command[COMMAND_TEXT];
   snprintf(command, sizeof command, "sh '%s' self-check 2> /dev/null", path);
   FILE *output = popen(command, "r");
@@ -165,7 +202,7 @@ static int update_script_ready(const char *path) {
   const int answered = fgets(answer, sizeof answer, output) != NULL;
   pclose(output);
   answer[strcspn(answer, "\n")] = 0;
-  return answered && !strcmp(answer, UPDATE_SCRIPT_SELF_CHECK_ANSWER);
+  return answered && !strcmp(answer, wanted);
 }
 
 static int update_script_whole(const char *path) {

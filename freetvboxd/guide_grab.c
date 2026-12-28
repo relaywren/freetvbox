@@ -3,8 +3,6 @@
 #include "guide_grab.h"
 
 static const cJSON *recording_on(const cJSON *subscriptions, uint32_t frequency_hz);
-static int is_guide_grab(const cJSON *subscription);
-static uint32_t frequency_of_service(const cJSON *subscription);
 static int others_on(const cJSON *subscriptions, uint32_t frequency_hz);
 
 int guide_grab_holds_every_tuner(const cJSON *subscriptions) {
@@ -12,7 +10,7 @@ int guide_grab_holds_every_tuner(const cJSON *subscriptions) {
   if (!cJSON_IsArray(entries) || !cJSON_GetArraySize(entries)) return 0;
   const cJSON *entry;
   cJSON_ArrayForEach(entry, entries) {
-    if (!is_guide_grab(entry)) return 0;
+    if (!subscription_is_guide_grab(entry)) return 0;
   }
   return 1;
 }
@@ -47,14 +45,14 @@ static const cJSON *recording_on(const cJSON *subscriptions, uint32_t frequency_
 uint32_t subscriptions_grab_only_frequency(const cJSON *subscriptions) {
   const cJSON *entry;
   cJSON_ArrayForEach(entry, cJSON_GetObjectItem(subscriptions, "entries")) {
-    if (!is_guide_grab(entry)) continue;
-    const uint32_t frequency_hz = frequency_of_service(entry);
+    if (!subscription_is_guide_grab(entry)) continue;
+    const uint32_t frequency_hz = subscription_frequency(entry);
     if (frequency_hz && !others_on(subscriptions, frequency_hz)) return frequency_hz;
   }
   return 0;
 }
 
-static uint32_t frequency_of_service(const cJSON *subscription) {
+uint32_t subscription_frequency(const cJSON *subscription) {
   const cJSON *service = cJSON_GetObjectItem(subscription, "service");
   if (!cJSON_IsString(service)) return 0;
   const char *mhz = strstr(service->valuestring, " MHz");
@@ -69,12 +67,12 @@ static uint32_t frequency_of_service(const cJSON *subscription) {
 static int others_on(const cJSON *subscriptions, uint32_t frequency_hz) {
   const cJSON *entry;
   cJSON_ArrayForEach(entry, cJSON_GetObjectItem(subscriptions, "entries")) {
-    if (!is_guide_grab(entry) && frequency_of_service(entry) == frequency_hz) return 1;
+    if (!subscription_is_guide_grab(entry) && subscription_frequency(entry) == frequency_hz) return 1;
   }
   return 0;
 }
 
-static int is_guide_grab(const cJSON *subscription) {
+int subscription_is_guide_grab(const cJSON *subscription) {
   const cJSON *title = cJSON_GetObjectItem(subscription, "title");
   return cJSON_IsString(title) && !strcmp(title->valuestring, GUIDE_GRAB_TITLE);
 }

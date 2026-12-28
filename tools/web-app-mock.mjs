@@ -521,7 +521,12 @@ const freetvboxdGet = (path, params) => {
     hiddenChannelUuids = (params.get('uuids') || '').split(',').filter(Boolean)
     return {channels: hiddenChannelUuids}
   }
-  if (path === '/network') return {kind: 'ethernet', address: '127.0.0.1'}
+  if (path === '/network') {
+    const links = process.env.MOCK_ADDRESSES === 'on' ? {
+      ethernet: {address: '192.168.1.60', fixed: '192.168.1.60', uses_fixed: true},
+      wifi: {address: '192.168.1.51', fixed: '', uses_fixed: false}} : {}
+    return {kind: 'ethernet', address: '127.0.0.1', ...links}
+  }
   if (path === '/text') return textField
   if (path === '/developer') return {enabled: false, ready: true, keys: []}
   if (path === '/pair/show') shownPin = params.get('pin') || ''
@@ -575,6 +580,7 @@ const streamFile = process.env.MOCK_STREAM_FILE
   ? fs.readFileSync(process.env.MOCK_STREAM_FILE) : null
 const STREAM_BYTES = 188 * 700
 let streamsRefused = false
+let streamPace = 'normal'
 const profiles = ['pass', 'matroska']
 const satip = {
   serverName: 'Tvheadend',
@@ -629,11 +635,18 @@ const filePiece = (step) => {
   return streamFile.subarray(start, start + STREAM_BYTES)
 }
 
+const FLOOD = Buffer.alloc(4 * 1024 * 1024, PACKET)
+
 const streamChannel = (request, response) => {
   if (streamsRefused) return request.socket.destroy()
   response.writeHead(200, {'Content-Type': 'video/mp2t'})
   let step = 0
-  const timer = setInterval(() => response.write(streamFile ? filePiece(step++) : PACKET), 100)
+  const send = () => {
+    if (streamPace === 'quiet') return
+    if (streamPace === 'flood') return response.write(FLOOD)
+    response.write(streamFile ? filePiece(step++) : PACKET)
+  }
+  const timer = setInterval(send, 100)
   liveStreams.add(response)
   streamProfiles.push(new URL(request.url, 'http://mock').searchParams.get('profile'))
   console.log(`STREAM_OPEN ${request.url} open=${liveStreams.size}`)
@@ -659,9 +672,11 @@ const sendOutsideHolds = (response) => {
     in_app: holds.map(({inApp}) => inApp)})
 }
 
-const evictOutsideStreams = (response) => {
+const evictOutsideStreams = (response, only) => {
   const evicted = outsideHolds.size
-  for (const hold of outsideHolds.keys()) hold.socket?.destroy()
+  for (const [hold, {channel}] of outsideHolds) {
+    if (!only || channel === only) hold.socket?.destroy()
+  }
   send(response, {evicted})
 }
 
@@ -674,6 +689,10 @@ const tvheadendServer = http.createServer(async (request, response) => {
   if (url.pathname === '/mock/refuse-streams') {
     streamsRefused = url.searchParams.get('on') === '1'
     return send(response, {streamsRefused})
+  }
+  if (url.pathname === '/mock/stream-pace') {
+    streamPace = url.searchParams.get('pace')
+    return send(response, {streamPace})
   }
   if (url.pathname === '/mock/streams') {
     return send(response, {open: liveStreams.size, profiles: streamProfiles, created: profiles})
@@ -738,7 +757,7 @@ const mockSettings = {
   record_start_early: 2, record_finish_late: 10, keep_episodes: 0,
   follow_late_programmes: true, live_pause_hours: 2, skip_back_seconds: 10, skip_forward_seconds: 30,
   make_room_for_recordings: true, auto_delete_watched: false,
-  keep_deleted_recordings: true, share_tuners: false, watch_channels: 'both',
+  keep_deleted_recordings: true, share_tuners: false, share_tuner_count: 1, watch_channels: 'both',
   ad_break_detection: true, skip_ad_breaks: false, play_next_episode: true,
   screensaver: true, screensaver_minutes: 10, screensaver_corner_goals: 'sometimes',
   menu_sounds: true, network_symbol_always: true, surround_sound: 'automatic',
@@ -767,7 +786,7 @@ const patchSettings = async (request, response) => {
   const body = await readBody(request)
   control.calls.push({path: '/settings', method: 'PATCH', body})
   const changes = JSON.parse(body || '{}')
-  const tvOnly = [...mockSettings.read_only, 'wifi', 'bluetooth', 'remote_learning']
+  const tvOnly = [...mockSettings.read_only, 'wifi', 'ip_address', 'bluetooth', 'remote_learning']
   const locked = Object.keys(changes).find((name) => tvOnly.includes(name))
   if (locked) return sendStatus(response, 403, {error: `${locked} can only be changed on the TV`})
   const unknown = Object.keys(changes).find((name) => !(name in mockSettings))
@@ -999,11 +1018,19 @@ const lockForParents = (url) => {
 }
 
 let tunersForHome = true
+let tunersReported
 
 const tunerSharingRoute = (url) => {
-  if (url.pathname === '/mock/tuner-sharing') tunersForHome = url.searchParams.get('allowed') === '1'
+  if (url.pathname === '/mock/tuner-sharing') changeTunerAnswer(url.searchParams)
   return {on: mockSettings.share_tuners, allowed: mockSettings.share_tuners && tunersForHome,
+    tuners: tunersReported === undefined ? mockSettings.share_tuner_count : tunersReported,
     name: 'Mum’s <Freetvbox> & "co"', device_id: '10100000', peer: url.searchParams.get('peer')}
+}
+
+const changeTunerAnswer = (params) => {
+  if (params.has('allowed')) tunersForHome = params.get('allowed') === '1'
+  if (params.has('tuners')) tunersReported = JSON.parse(params.get('tuners'))
+  if (params.has('tuners_from_settings')) tunersReported = undefined
 }
 
 const deletedAt = new Map()
@@ -1267,7 +1294,9 @@ const freetvboxdServer = http.createServer(async (request, response) => {
     return send(response, textField)
   }
   if (url.pathname === '/outside-stream') return holdOutsideStream(request, response, url)
-  if (url.pathname === '/mock/evict') return evictOutsideStreams(response)
+  if (url.pathname === '/mock/evict') {
+    return evictOutsideStreams(response, url.searchParams.get('channel'))
+  }
   if (url.pathname === '/mock/outside') return sendOutsideHolds(response)
   send(response, freetvboxdGet(url.pathname, url.searchParams))
 })

@@ -1,6 +1,7 @@
 import {withAdvice} from '../../installer/src/ui.js'
 import {NO_SOURCES, laterSources, laterSummary} from '../../installer/src/install-choices.js'
 import {requireInstallable} from '../../installer/src/install.js'
+import {findHiddenBoxes} from '../../installer/src/find-hidden-box.js'
 import {reachBox} from '../../installer/src/reach.js'
 import {reachFailure} from '../../installer/src/reach-words.js'
 import {finishQuestion} from '../../installer/src/uninstall.js'
@@ -158,6 +159,8 @@ export const createFakeCore = ({env = process.env} = {}) => {
       await new Promise((resolve) => setTimeout(resolve, Number(env.FREETVBOX_FAKE_REACH_MS ?? 0)))
       return reachBox({...args, ...pretendNetwork({env, pause})})
     },
+    findHiddenBoxes: (args) => findHiddenBoxes({...args, ...pretendNetwork({env, pause}),
+      ...pretendHidden({env})}),
     check: async ({host, onReadingDrive}) => {
       await pause()
       if (host === '192.0.2.99') {
@@ -277,10 +280,13 @@ const pretendNetwork = ({env, pause}) => {
     },
     cards: async () => [{id: 'en0', name: 'en0', isMain: true}],
     interfaces: () => ({en0: [{family: 'IPv4', address: '192.0.2.10', netmask: '255.255.255.0'}]}),
+    listAddresses: async () => [],
     macsNear: async () => ['0c:56:5c:00:00:40'],
+    cardKinds: async () => ['Wi-Fi'],
+    telnetOverIpv6: async () => 'refused',
     addAddress: async (details) => {
       await pause()
-      failAt(['cancelled', 'refused', 'unavailable'], details)
+      failAt(['cancelled', 'refused', 'unavailable', 'address-taken'], details)
       state.isAdded = true
       return {release: async () => {
         state.isAdded = false
@@ -294,6 +300,29 @@ const pretendNetwork = ({env, pause}) => {
     }
   }
 }
+
+const pretendHidden = ({env}) => {
+  const hidden = env.FREETVBOX_FAKE_HIDDEN === '2' ? HIDDEN_BOXES : HIDDEN_BOXES.slice(0, 1)
+  return {
+    listenMs: 0,
+    settleMs: 0,
+    pauseMs: 1,
+    macsNear: async () => hidden.map(({mac}) => mac),
+    readNeighbours: async () => env.FREETVBOX_FAKE_HIDDEN === '0' ? ''
+      : hidden.map(({host, mac}) => `? (${host}) at ${mac} on en0 ifscope [ethernet]`).join('\n'),
+    readMac: async ({host}) => hidden.find((box) => box.host === host)?.mac ?? null,
+    sourceFor: async () => null,
+    callPortmap: () => ({close: () => {}}),
+    isUsed: async () => false,
+    ...(env.FREETVBOX_FAKE_HIDDEN === '2' && {
+      giveAddress: async ({host}) => hidden.find((box) => box.host === host).home})
+  }
+}
+
+const HIDDEN_BOXES = [
+  {host: '10.204.236.90', mac: '0c:56:5c:00:1a:2b', home: '192.0.2.40'},
+  {host: '10.7.8.9', mac: '0c:56:5c:00:3c:4d', home: '192.0.2.77'}
+]
 
 const LAST_INSTALL_ID = '202612211040'
 const LAST_INSTALL = {sets: [{id: LAST_INSTALL_ID, recordings: 12, hasSettings: true}], recordings: 12, savedOn: '21 December 2026, 9:40 pm',

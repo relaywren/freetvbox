@@ -64,6 +64,8 @@ If you run Plex or Jellyfin at home, it can use the box as a TV tuner.
 2. In Plex, open Settings › Live TV & DVR and add a tuner. In Jellyfin, open Dashboard › Live TV, add a tuner device and choose HDHomeRun as the type.
 3. Type the address from the TV. The apps can't find the box by themselves.
 
+Plex and Jellyfin can show one channel at a time to begin with. To allow up to four, choose Channels at the same time on the same page.
+
 Jellyfin has only been tested with sample recordings and Plex only as far as the channel list, so tell me in [Discussions](https://github.com/furey/freetvbox/discussions) if something doesn't work.
 
 Record on the box and not in the app, because the app gets cut off when the box needs the tuner.
@@ -76,7 +78,7 @@ In the web app, open Recordings and press the download button next to the one yo
 
 The TV on the box and your recordings come first. If one of them needs a tuner, live TV on the other screen stops, and you can start it again when a tuner is free.
 
-Only one phone, computer or app can watch live TV at a time. VLC on an Apple TV is the exception, and the box can't stop it to get a tuner back for the TV. If the TV says the tuners are busy, close VLC.
+Only one phone or computer can watch live TV at a time. Plex and Jellyfin can show more if you [allow it](#plex-and-jellyfin). VLC on an Apple TV is the exception, and the box can't stop it to get a tuner back for the TV. If the TV says the tuners are busy, close VLC.
 
 ## Who can watch
 

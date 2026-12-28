@@ -6,6 +6,11 @@
 #define DOTS_Y ui_px(110)
 #define PARAGRAPH_GAP ui_px(12)
 #define DOTS_FADE_MS 300
+#define PHONE_HINT_Y ui_px(220)
+#define PHONE_HINT_WAIT_MS 20000
+#define PHONE_HINT_CHECK_MS 1000
+#define PHONE_HINT_FADE_MS 400
+#define PHONE_HINT "Buttons not working?\nOpen {address} on your phone to pair it and use it as the remote"
 
 static lv_obj_t *heading_label;
 static lv_obj_t *prompt_label;
@@ -13,6 +18,9 @@ static lv_obj_t *hint_label;
 static lv_obj_t *colour_line;
 static lv_obj_t *cancel_label;
 static lv_obj_t *key_hints;
+static lv_obj_t *phone_hint;
+static lv_timer_t *phone_hint_timer;
+static uint32_t phone_hint_wait_from;
 static lv_obj_t *dots[UI_KEY_COUNT];
 static int cancel_seconds;
 static enum ui_key cancel_key = UI_KEY_EXIT;
@@ -29,6 +37,10 @@ static void hide_dots(void);
 static void set_dot_opacity(void *dot, int32_t opacity);
 static void show_hint(enum ui_key key, int skippable);
 static void show_cancel_line(enum ui_key key, int skippable);
+static lv_obj_t *build_phone_hint(lv_obj_t *overlay);
+static void restart_phone_hint(int wanted);
+static void stop_phone_hint(void);
+static void check_phone_hint(lv_timer_t *timer);
 
 static const char *learning_hint(enum ui_key key, int skippable) {
   if (key == UI_KEY_TEXT) return "Text opens Search. Skip if the remote has no Text button.";
@@ -52,6 +64,7 @@ lv_obj_t *ui_learning_create(lv_obj_t *screen) {
   lv_obj_set_style_text_align(hint_label, LV_TEXT_ALIGN_CENTER, 0);
   cancel_label = ui_text(overlay, ui_fonts.body, COLOUR_TEXT_2, "");
   key_hints = ui_hint_bar(overlay, LV_SIZE_CONTENT, 0);
+  phone_hint = build_phone_hint(overlay);
   for (int i = 0; i < UI_KEY_COUNT; i++) {
     dots[i] = lv_obj_create(overlay);
     lv_obj_remove_style_all(dots[i]);
@@ -95,6 +108,7 @@ void ui_learning_show(lv_obj_t *overlay, enum ui_key key, int step, int steps,
   }
   if (dots_appear) fade_in_dots();
   dots_visible = dots_wanted;
+  restart_phone_hint(!cancel_seconds);
   lv_obj_remove_flag(overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(overlay);
 }
@@ -116,6 +130,7 @@ void ui_learning_show_capture(lv_obj_t *overlay, int seconds, const char *proble
   lv_obj_update_layout(overlay);
   place_below(cancel_label, place_below(key_hints, hint_label, 1), 1);
   hide_dots();
+  stop_phone_hint();
   lv_obj_remove_flag(overlay, LV_OBJ_FLAG_HIDDEN);
   lv_obj_move_foreground(overlay);
 }
@@ -174,6 +189,42 @@ static void show_cancel_line(enum ui_key key, int skippable) {
     cancel_seconds);
   else lv_label_set_text_fmt(cancel_label, "Wait %ds to cancel and keep your old buttons",
     cancel_seconds);
+}
+
+static lv_obj_t *build_phone_hint(lv_obj_t *overlay) {
+  lv_obj_t *hint = ui_web_text_create(overlay, ui_fonts.body, COLOUR_TEXT_2,
+    SCREEN_WIDTH - 2 * SCREEN_PAD);
+  lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+  ui_web_text_set(hint, PHONE_HINT);
+  lv_obj_align(hint, LV_ALIGN_CENTER, 0, PHONE_HINT_Y);
+  lv_obj_add_flag(hint, LV_OBJ_FLAG_HIDDEN);
+  return hint;
+}
+
+static void restart_phone_hint(int wanted) {
+  stop_phone_hint();
+  if (!wanted) return;
+  phone_hint_wait_from = lv_tick_get();
+  phone_hint_timer = lv_timer_create(check_phone_hint, PHONE_HINT_CHECK_MS, NULL);
+}
+
+static void stop_phone_hint(void) {
+  if (phone_hint_timer) lv_timer_delete(phone_hint_timer);
+  phone_hint_timer = NULL;
+  lv_obj_add_flag(phone_hint, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void check_phone_hint(lv_timer_t *timer) {
+  (void)timer;
+  if (!ui_learning_showing()) {
+    stop_phone_hint();
+    return;
+  }
+  const int wanted = lv_tick_elaps(phone_hint_wait_from) >= PHONE_HINT_WAIT_MS &&
+    ui_web_app_address()[0];
+  const int appears = wanted && lv_obj_has_flag(phone_hint, LV_OBJ_FLAG_HIDDEN);
+  show_if(phone_hint, wanted);
+  if (appears) lv_obj_fade_in(phone_hint, PHONE_HINT_FADE_MS, 0);
 }
 
 static void show_if(lv_obj_t *object, int shown) {

@@ -379,8 +379,7 @@ const finish = async ({shell, ui, state, loadState, chosen, onStart, onLevel, as
   if (current && !await bootSettingUsable({shell, current})) {
     await putBackBootSetting({shell, ui, mac: state.mac, current, loadState})
   }
-  await shell.run(`mkdir -p ${box.MOUNT_POINT}; grep -q ' ${box.MOUNT_POINT} ' /proc/mounts || ` +
-    `mount -t xfs /dev/sda1 ${box.MOUNT_POINT}`)
+  await shell.run(box.mountDriveCommand())
   onStart()
   const {code, output} = await ui.step('Run the remaining uninstall steps', () =>
     shell.run(`[ -e ${HANDOVER_FILE} ] && echo ${HANDED_OVER}; ` +

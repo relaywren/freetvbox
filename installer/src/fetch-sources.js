@@ -84,7 +84,7 @@ export const parseWebSql = async (data, {loadOpener = sqliteOpener} = {}) => {
   } catch {
     return null
   } finally {
-    await fs.rm(directory, {recursive: true, force: true})
+    await fs.rm(directory, {recursive: true, force: true, maxRetries: 5}).catch(() => {})
   }
 }
 
@@ -160,15 +160,15 @@ const readText = async ({shell, file, timeoutMs = 60000}) => {
 }
 
 const tablesOf = (database) => {
-  const has = (table) => database.prepare(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
+  const has = (table) => rowsOf(database,
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", table).length > 0
   const metaOf = (table) => has(table)
-    ? database.prepare(`SELECT meta_data FROM ${table}`).all()
+    ? rowsOf(database, `SELECT meta_data FROM ${table}`)
       .map((row) => parseJson(row.meta_data)).filter(Boolean)
     : []
   const dataStore = has('data_store')
-    ? database.prepare(`SELECT name, value FROM data_store WHERE name IN (${
-      KEPT_DATA_STORE.map(() => '?').join(', ')})`).all(...KEPT_DATA_STORE)
+    ? rowsOf(database, `SELECT name, value FROM data_store WHERE name IN (${
+      KEPT_DATA_STORE.map(() => '?').join(', ')})`, ...KEPT_DATA_STORE)
     : []
   return {
     source: 'websql',
@@ -180,10 +180,19 @@ const tablesOf = (database) => {
   }
 }
 
+const rowsOf = (database, sql, ...values) => {
+  const statement = database.prepare(sql)
+  try {
+    return statement.all(...values)
+  } finally {
+    statement.finalize?.()
+  }
+}
+
 const guideTitlesOf = (database) => {
   const titles = new Map()
-  for (const {epg_id: epgId, title} of database.prepare(
-    'SELECT epg_id, title FROM programs WHERE title IS NOT NULL').all()) {
+  for (const {epg_id: epgId, title} of rowsOf(database,
+    'SELECT epg_id, title FROM programs WHERE title IS NOT NULL')) {
     const key = String(epgId)
     if (!titles.has(key)) titles.set(key, new Set())
     titles.get(key).add(String(title).trim().toLowerCase())
@@ -193,9 +202,9 @@ const guideTitlesOf = (database) => {
 
 const guideShowsOf = (database) => {
   const shows = new Map()
-  for (const {epg_id: epgId, title} of database.prepare(
+  for (const {epg_id: epgId, title} of rowsOf(database,
     'SELECT epg_id, TRIM(title) AS title, COUNT(*) AS airings FROM programs ' +
-    'WHERE title IS NOT NULL GROUP BY epg_id, TRIM(title) ORDER BY airings DESC, title').all()) {
+    'WHERE title IS NOT NULL GROUP BY epg_id, TRIM(title) ORDER BY airings DESC, title')) {
     const key = String(epgId)
     if (!shows.has(key)) shows.set(key, [])
     shows.get(key).push(title)

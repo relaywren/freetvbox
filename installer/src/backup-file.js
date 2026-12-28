@@ -10,8 +10,8 @@ import {withAdvice} from './ui.js'
 export const BACKUP_FORMAT = 'freetvbox-backup'
 export const BACKUP_VERSION = 1
 export const BACKUP_BYTES_LIMIT = 256 * 1024
-export const LEFT_OUT_SETTINGS = ['away_from_home', 'share_tuners', 'resolution', 'picture_rate',
-  'intro_hold_ms']
+export const LEFT_OUT_SETTINGS = ['away_from_home', 'share_tuners', 'share_tuner_count',
+  'resolution', 'picture_rate', 'intro_hold_ms']
 
 const CHANNELS_LIMIT = 400
 const SERIES_LIMIT = 200
@@ -28,7 +28,9 @@ const FIELDS_LIMIT = 400
 const LEFT_OUT_LIMIT = 1000
 
 export const readBackupFile = async (file) => {
-  const {size} = await fs.stat(file)
+  const found = await fs.stat(file)
+  const {size} = found
+  if (found.isDirectory()) throw isAFolder()
   if (size > BACKUP_BYTES_LIMIT) throw notABackup()
   const bytes = await fs.readFile(file)
   return {name: path.basename(file), backup: parseBackup(textOf(bytes))}
@@ -175,6 +177,9 @@ const parsed = (text) => {
 
 const notABackup = () => withAdvice(new Error('That file is not a Freetvbox backup.'),
   'Choose a file whose name starts with freetvbox-backup.')
+
+const isAFolder = () => withAdvice(new Error('That is a folder, not a backup file.'),
+  'Type the path of the backup file inside it.')
 
 const damaged = () => withAdvice(new Error('This backup file is damaged.'),
   'Choose another backup file.')

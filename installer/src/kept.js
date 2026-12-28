@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import {DATA_DIR, INSTALL_DIR, MOUNT_POINT, describeBox} from './box.js'
+import {DATA_DIR, INSTALL_DIR, MOUNT_POINT, describeBox, mountDriveCommand} from './box.js'
 import {boxDirectory} from './state.js'
 import {channelIndex} from './fetch-channels.js'
 import {CONNECTION_FAILED} from './ssh.js'
@@ -227,8 +227,7 @@ export const forgetKept = async ({host, ui, connect, readPayload, id = null}) =>
   const shell = await ui.step(`Connect to the box at ${host}`, () => connect({host}))
   try {
     const {mac} = await describeBox(shell)
-    await shell.run(`mkdir -p ${MOUNT_POINT}; grep -q ' ${MOUNT_POINT} ' /proc/mounts || ` +
-      `mount -t xfs /dev/sda1 ${MOUNT_POINT}`)
+    await shell.run(mountDriveCommand())
     await shell.upload({data: payload.home['uninstall.sh'], path: LOOSE_SCRIPT, mode: '755'})
     const sets = (await findKeptSets({shell, mac, script: LOOSE_SCRIPT}))
       .filter((set) => !id || set.id === String(id))

@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 
 out=build/health/soak
-presses=${FREETVBOX_SOAK_PRESSES:-6000}
+presses=${FREETVBOX_SOAK_PRESSES:-24000}
 seeds=${FREETVBOX_SOAK_SEEDS:-1 2}
 outside_growth_limit_kb=${FREETVBOX_SOAK_OUTSIDE_MALLOC_GROWTH_KB:-1024}
 heap_growth_limit_kb=${FREETVBOX_SOAK_HEAP_GROWTH_KB:-128}

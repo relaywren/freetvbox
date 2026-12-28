@@ -15,7 +15,9 @@ static const char *const button_names[BUTTON_COUNT] = {"Keep", "Revert"};
 
 static lv_obj_t *backdrop;
 static lv_obj_t *question;
+static lv_obj_t *detail;
 static lv_obj_t *countdown;
+static int asks_for_address;
 static lv_obj_t *buttons[BUTTON_COUNT];
 static lv_obj_t *button_labels[BUTTON_COUNT];
 static char previous[UI_TEXT];
@@ -25,6 +27,8 @@ static lv_obj_t *confirm_text(lv_obj_t *card, const lv_font_t *font, uint32_t co
 static void build_buttons(lv_obj_t *card);
 static void style_buttons(void);
 static void show_confirm(const char *title, const char *previous_picture, int seconds_left);
+static void show_question(const char *title, const char *explanation, const char *previous_state,
+  int seconds_left);
 static void show_countdown(int seconds_left);
 
 void ui_resolution_confirm_create(lv_obj_t *screen) {
@@ -42,6 +46,7 @@ void ui_resolution_confirm_create(lv_obj_t *screen) {
   lv_obj_set_style_pad_row(card, ui_px(12), 0);
   lv_obj_center(card);
   question = confirm_text(card, ui_fonts.title, COLOUR_TEXT_1);
+  detail = confirm_text(card, ui_fonts.body, COLOUR_TEXT_2);
   countdown = confirm_text(card, ui_fonts.body, COLOUR_TEXT_2);
   lv_obj_set_style_pad_bottom(countdown, ui_px(12), 0);
   build_buttons(card);
@@ -57,6 +62,22 @@ void ui_picture_rate_confirm_show(enum ui_picture_rate tried, int seconds_left) 
   snprintf(title, sizeof title, "Keep %s?", ui_picture_rate_name(tried));
   show_confirm(title, ui_picture_rate_name(sixty ? UI_PICTURE_RATE_50 : UI_PICTURE_RATE_60),
     seconds_left);
+}
+
+void ui_address_confirm_show(enum ui_address_link link, uint32_t address, uint32_t previous_address,
+  int seconds_left) {
+  char tried[UI_IPV4_TEXT];
+  char before[UI_IPV4_TEXT];
+  char text[UI_LONG_TEXT];
+  ui_address_text(address, tried, sizeof tried);
+  ui_address_text(previous_address, before, sizeof before);
+  snprintf(text, sizeof text, "%s now uses %s. If you keep it, pair your phones and tablets again.",
+    link == UI_ADDRESS_WIFI ? "Wi-Fi" : "Ethernet", tried);
+  show_question("Keep this address?", text, before, seconds_left);
+}
+
+int ui_address_confirm_showing(void) {
+  return ui_resolution_confirm_showing() && asks_for_address;
 }
 
 void ui_resolution_confirm_hide(void) {
@@ -78,11 +99,19 @@ int ui_resolution_confirm_handle_key(enum ui_key key) {
 }
 
 static void show_confirm(const char *title, const char *previous_picture, int seconds_left) {
+  show_question(title, "", previous_picture, seconds_left);
+}
+
+static void show_question(const char *title, const char *explanation, const char *previous_state,
+  int seconds_left) {
   ui_screensaver_stop();
   if (!ui_resolution_confirm_showing()) {
     ui_game_interrupt();
     ui_set_wrapped_text(question, title);
-    snprintf(previous, sizeof previous, "%s", previous_picture);
+    ui_set_wrapped_text(detail, explanation);
+    asks_for_address = explanation[0] != 0;
+    lv_obj_set_flag(detail, LV_OBJ_FLAG_HIDDEN, !asks_for_address);
+    snprintf(previous, sizeof previous, "%s", previous_state);
     selected = REVERT_BUTTON;
     style_buttons();
     lv_obj_remove_flag(backdrop, LV_OBJ_FLAG_HIDDEN);

@@ -8,7 +8,7 @@ import {BLOCKED_NOTE, DURATION_NOTE, GROUP_NOTE, HOURS_NOTE, LIMIT_NOTE, NO_LOCK
 import {SETTINGS_GROUPS, pageAddress, pagesIn} from '../settings-routes.js'
 import {ON_THE_TV, rowChoices, sectionsOf, shownRows, valueText} from '../settings-rows.js'
 import {settingsMarks} from '../settings.js'
-import {NO_RESPONSE} from '../status-text.js'
+import {NO_RESPONSE, addressRows} from '../status-text.js'
 import {canRestore, confirmRestore, removeDeveloperKey, saveSetting, settingsStore, statusStore}
   from '../stores/settings.js'
 import {ExactText} from './exact-text.js'
@@ -190,7 +190,8 @@ const StatusCards = {
       <page-card page="network" title="Network">
         <template v-if="reply.network">
           <info-row label="Connection" :value="connection" />
-          <info-row v-if="reply.network.address" label="Address" :value="reply.network.address" />
+          <info-row v-for="[label, value] in addresses" :key="label" :label="label"
+            :value="value" />
           <internet-speed />
         </template>
         <p v-else class="detail">{{ noResponse }}</p>
@@ -219,10 +220,11 @@ const StatusCards = {
       const kind = {wifi: 'Wi-Fi', ethernet: 'Ethernet'}[network.kind] || 'Offline'
       return network.kind === 'wifi' && network.ssid ? `${kind} · ${network.ssid}` : kind
     })
+    const addresses = computed(() => addressRows(reply.value.network))
     const away = computed(() => awayDetails(box.value?.tailnet))
     const recorder = computed(() =>
       reply.value.tvheadend?.sw_version?.split('~')[0] || NO_RESPONSE)
-    return {reply, box, used, connection, away, recorder, sizeText, tunerText, canRestore,
+    return {reply, box, used, connection, addresses, away, recorder, sizeText, tunerText, canRestore,
       confirmRestore, noResponse: NO_RESPONSE}
   },
 }

@@ -29,6 +29,7 @@ void remote_push_code(uint32_t code);
 void remote_push_input(uint32_t code, uint32_t raw, int repeated);
 void remote_input_text(uint32_t code, uint32_t raw, char *out, size_t size);
 void remote_push_other_remote(uint32_t raw);
+int remote_frame_whole(uint32_t raw);
 int remote_pop_code(uint32_t *code);
 int remote_pop_signal(struct remote_signal *signal);
 int remote_pop_button(struct remote_signal *signal, int (*captures_button)(void));

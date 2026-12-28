@@ -87,8 +87,9 @@ test('Record makes no second recording of a programme with a new number', async 
   await setEvent(id, {start: entry.start + 60})
   const {status} = await paired('POST', `guide/events/${id}/record`, {})
   assert.equal(status, 409)
-  assert.equal((await upcoming()).filter(({channel, start}) => channel === entry.channel &&
-    start < now()).length, 1)
+  const recordings = await upcoming()
+  assert.equal(recordings.filter(({channel, start}) => channel === entry.channel &&
+    start < now()).length, 1, JSON.stringify({now: now(), entry, recordings}))
 })
 
 test('the next episode has no mark of the one before it, and Record books it', async () => {

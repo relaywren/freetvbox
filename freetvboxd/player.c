@@ -14,11 +14,13 @@
 #include "guide_grab.h"
 #include "large_file.h"
 #include "library.h"
+#include "maker_library.h"
 #include "media_helper.h"
 #include "media_progress.h"
 #include "media_session.h"
 #include "media_subtitles.h"
 #include "mosaic.h"
+#include "nexus_sizes.h"
 #include "own_stream_player.h"
 #include "picture_shape.h"
 #include "pip_rules.h"
@@ -28,10 +30,12 @@
 #include "player_wishes.h"
 #include "settings.h"
 #include "sound_output.h"
+#include "struct_size.h"
 #include "surround_sound.h"
 #include "timeshift.h"
 #include "timeshift_readers.h"
 #include "timeshift_rules.h"
+#include "tuner_layout.h"
 #include "tvh.h"
 #include "vendor_call_log.h"
 #include "vendor_player.h"
@@ -62,32 +66,14 @@ int NEXUS_VideoDecoder_Start(void *decoder, const void *settings);
 int NEXUS_AudioOutput_GetSettings(void *output, void *settings);
 int NEXUS_AudioOutput_SetSettings(void *output, const void *settings);
 int NEXUS_AudioDecoder_GetStatus(void *decoder, void *status);
-extern char gSettopParams[];
 
-#define MODULE_PARSER_BAND 11
-#define MPEG_INFO_SIZE 0x5c8
-#define MPEG_VIDEO_COUNT 4
-#define MPEG_VIDEO_PID 8
-#define MPEG_VIDEO_CODEC 24
-#define MPEG_AUDIO_COUNT 56
-#define MPEG_AUDIO_PID 60
-#define MPEG_AUDIO_CODEC 124
+#define MPEG_INFO_ROOM 8192
 #define MPEG_AUDIO_LANGUAGE 252
 #define MPEG_AUDIO_LANGUAGE_BYTES 4
 #define AUDIO_TRACKS_OFF_MARKER "/tmp/sda1/freetvbox/audio-tracks.disabled"
 #define AUDIO_APPLY_ATTEMPTS 10
 #define TRACKS_READ_BYTES (2 * 1024 * 1024)
 #define AUDIO_LABEL_TEXT 48
-#define MPEG_PCR_PID 0x5a4
-#define SETTOP_VIDEO_DECODER 0x100
-#define SETTOP_AUDIO_DECODER 0x104
-#define SETTOP_PASSTHROUGH_DECODER 0x108
-#define SETTOP_AC3_LICENCE 0x94
-#define SETTOP_DDP_LICENCE 0xd8
-#define SETTOP_PCM_ACTIVE 0x1c4
-#define SETTOP_PASSTHROUGH_ACTIVE 0x1c8
-#define SETTOP_SPDIF_MODE 0x14
-#define SETTOP_HDMI_AUDIO_MODE 0x5c
 #define VIDEO_STATUS_WIDTH 1
 #define VIDEO_STATUS_HEIGHT 2
 #define VIDEO_STATUS_FRAME_RATE 8
@@ -143,7 +129,6 @@ extern char gSettopParams[];
 #define TEMPO_SOUND_LOSS_LIMIT 3
 #define STATUS_STARTED 0
 #define STATUS_DISPLAYED 30
-#define AUDIO_OUTPUT_SETTINGS_BYTES 44
 #define KEEP_OUTPUTS_GRACE_MS 800
 #define STREAM_LOG_TICKS 4
 #define STREAM_JUMP_MS 2000
@@ -340,7 +325,7 @@ static unsigned media_requests_done;
 static int wanted_media_subtitle;
 static int media_subtitle_wanted;
 static int playing;
-static uint8_t mpeg_info[MPEG_INFO_SIZE];
+static uint8_t mpeg_info[MPEG_INFO_ROOM];
 static volatile int start_pts_armed;
 static volatile word start_pts_target;
 static volatile int start_pts_rc;
@@ -551,14 +536,12 @@ static void choose_audio_track(int index);
 static void prefer_audio(struct playback *playback);
 static void mark_audio_pending(void);
 static void apply_surround_sound(const char *reason);
-static void put_settop_word(int offset, word value);
 static void apply_audio_choice(const char *reason);
 static int vendor_index_of(uint16_t pid, int count);
 static void publish_choices(void);
 static void describe_choices(struct ui_audio_choices *out);
 static void describe_subtitles(struct ui_subtitle_tracks *out);
 static int read_file_tracks(const char *path, struct ts_tracks *tracks);
-static word settop_word(int offset);
 static void enable_dolby_decode(void);
 static long monotonic_seconds(void);
 static void say(const char *format, ...)
@@ -585,9 +568,10 @@ int NEXUS_AudioOutput_SetSettings(void *output, const void *settings) {
   }
   const int64_t keep_until = __atomic_load_n(&keep_outputs_until_ms, __ATOMIC_RELAXED);
   if (keeping_outputs || timeshift_now_ms() < keep_until) {
-    unsigned char current[AUDIO_OUTPUT_SETTINGS_BYTES] = {0};
+    unsigned char current[STRUCT_SIZE_ROOM] = {0};
     NEXUS_AudioOutput_GetSettings(output, current);
-    if (!memcmp(current, settings, sizeof current)) {
+    const size_t bytes = nexus_size_bytes(NEXUS_SIZE_SOUND_OUTPUT, output);
+    if (bytes && !memcmp(current, settings, bytes)) {
       outputs_kept++;
       return 0;
     }
@@ -704,17 +688,18 @@ void player_describe_json(char *out, size_t size) {
   word video[DECODER_STATUS_WORDS] = {0};
   word audio[DECODER_STATUS_WORDS] = {0};
   word passthrough[DECODER_STATUS_WORDS] = {0};
+  uint32_t maker_pts[2] = {0};
   pthread_mutex_lock(&player_lock);
   const int active = playing;
   const struct playback shown = current;
   pthread_mutex_unlock(&player_lock);
   if (active) {
     mosaic_main_decoder_status(video);
-    NEXUS_AudioDecoder_GetStatus((void *)(uintptr_t)settop_word(SETTOP_AUDIO_DECODER), audio);
-    const word passthrough_decoder = settop_word(SETTOP_PASSTHROUGH_DECODER);
-    if (passthrough_decoder) {
-      NEXUS_AudioDecoder_GetStatus((void *)(uintptr_t)passthrough_decoder, passthrough);
-    }
+    mosaic_maker_places(maker_pts);
+    void *const audio_decoder = maker_handle(MAKER_AUDIO_DECODER);
+    void *const passthrough_decoder = maker_handle(MAKER_PASSTHROUGH_DECODER);
+    if (audio_decoder) NEXUS_AudioDecoder_GetStatus(audio_decoder, audio);
+    if (passthrough_decoder) NEXUS_AudioDecoder_GetStatus(passthrough_decoder, passthrough);
   }
   if (active && shown.media == PLAYER_OWN_STREAM && view.stream.state == UI_STREAM_SILENT) {
     snprintf(view.message, sizeof view.message, "%s. %s.",
@@ -727,7 +712,7 @@ void player_describe_json(char *out, size_t size) {
     "\"video_pid\":%u,\"video_type\":\"%s\",\"audio_pid\":%u,\"audio_type\":\"%s\",\"pcr_pid\":%u,"
     "\"width\":%u,\"height\":%u,\"pts\":%u,\"audio_status\":[%u,%u,%u,%u,%u,%u,%u,%u],"
     "\"passthrough_status\":[%u,%u,%u],\"pcm_active\":%u,\"passthrough_active\":%u,"
-    "\"hdmi_audio_mode\":%u,\"spdif_mode\":%u,"
+    "\"hdmi_audio_mode\":%u,\"spdif_mode\":%u,\"maker_pts\":[%u,%u],"
     "\"tempo\":{\"percent\":%d,\"allowed\":%d,\"sound_rate\":%u},"
     "\"timeshift\":{\"ready\":%d,\"shifted\":%d,\"paused\":%d,\"speed\":%d,\"behind_s\":%d,"
     "\"hours\":%d,\"disk_full\":%d},"
@@ -740,9 +725,9 @@ void player_describe_json(char *out, size_t size) {
     shown.service.audio_pid, shown.service.audio_type, shown.service.pcr_pid,
     video[VIDEO_STATUS_WIDTH], video[VIDEO_STATUS_HEIGHT], video[VIDEO_STATUS_PTS], audio[0],
     audio[1], audio[2], audio[3], audio[4], audio[5], audio[6], audio[7], passthrough[0],
-    passthrough[1], passthrough[2], settop_word(SETTOP_PCM_ACTIVE),
-    settop_word(SETTOP_PASSTHROUGH_ACTIVE), settop_word(SETTOP_HDMI_AUDIO_MODE),
-    settop_word(SETTOP_SPDIF_MODE), playback_tempo(), view.tempo_allowed,
+    passthrough[1], passthrough[2], maker_word(MAKER_PCM_ACTIVE),
+    maker_word(MAKER_PASSTHROUGH_ACTIVE), maker_word(MAKER_HDMI_AUDIO_MODE),
+    maker_word(MAKER_SPDIF_MODE), maker_pts[0], maker_pts[1], playback_tempo(), view.tempo_allowed,
     PLAYBACK_TEMPO_SWITCHED_ON && active ? playback_tempo_sound_rate() : 0, view.timeshift.ready, view.timeshift.shifted,
     view.timeshift.paused, view.timeshift.speed, view.timeshift.behind_seconds,
     timeshift_hours_now(), timeshift_disk_full(), pip.open, pip.big,
@@ -1654,7 +1639,7 @@ static void follow_tempo_limits(void) {
   word status[DECODER_STATUS_WORDS] = {0};
   read_decoder_status(status);
   if (!(status[STATUS_STARTED] & 0xff) || !status[VIDEO_STATUS_HEIGHT]) return;
-  const int fits = playback_tempo_fits_picture(status[VIDEO_STATUS_HEIGHT],
+  const int fits = maker_can(MAKER_PLAYBACK_SPEED) && playback_tempo_fits_picture(status[VIDEO_STATUS_HEIGHT],
     status[VIDEO_STATUS_FRAME_RATE]);
   pthread_mutex_lock(&player_lock);
   const int changed = published.tempo_allowed != fits;
@@ -2001,8 +1986,8 @@ static void read_decoder_status(word *status) {
 }
 
 static int set_change_mode(word mode) {
-  void *decoder = (void *)(uintptr_t)settop_word(SETTOP_VIDEO_DECODER);
-  if (!decoder) return -1;
+  void *decoder = maker_handle(MAKER_VIDEO_DECODER);
+  if (!decoder || !maker_can(MAKER_HELD_PICTURE)) return -1;
   word settings[DECODER_SETTINGS_WORDS] = {0};
   NEXUS_VideoDecoder_GetSettings(decoder, settings);
   settings[DECODER_CHANGE_MODE_WORD] = mode;
@@ -2724,7 +2709,7 @@ static int start_live(unsigned request_id, const char *service_uuid, char *messa
     say("PLAYER CLAIM_FAILED FREQUENCY=%u RC=%d", next.service.frequency_hz, next.tag);
     return 1;
   }
-  next.parser_band = module[MODULE_PARSER_BAND];
+  next.parser_band = tuner_layout_parser_band(module);
   if (start_decoder(&next, module)) {
     freetvboxd_live_release(next.tag);
     snprintf(message, size, "The decoder did not start");
@@ -3060,8 +3045,8 @@ static int take_tuner_after_release(int index, struct pip_tuner_plan *plan,
 }
 
 static int structural_failure(const char *failed_at) {
-  static const char *const stages[] = {"no_hd_window", "extra_windows_open",
-    "main_decoder_still_open", "open_decoder", "open_window", "connector", "add_input"};
+  static const char *const stages[] = {"maker_library", "no_hd_window",
+    "extra_windows_open", "main_decoder_still_open", "open_decoder", "open_window", "connector", "add_input"};
   for (size_t i = 0; i < sizeof stages / sizeof stages[0]; i++) {
     if (!strcmp(failed_at, stages[i])) return 1;
   }
@@ -3093,7 +3078,7 @@ static int take_tuner(const struct pip_tuner_plan *plan, uint32_t frequency_hz,
     return 1;
   }
   picture->tag = tag;
-  picture->band = module[MODULE_PARSER_BAND];
+  picture->band = tuner_layout_parser_band(module);
   const int connect = DTV_frontend_ConnectParserBand(module, picture->band);
   say("PIP CLAIM TAG=%d FREQUENCY=%u BAND=%u CONNECT=%d", tag, frequency_hz, picture->band,
     connect);
@@ -3248,7 +3233,7 @@ static void pip_notice(const char *message) {
 }
 
 static void *main_decoder(void) {
-  return (void *)(uintptr_t)settop_word(SETTOP_VIDEO_DECODER);
+  return maker_handle(MAKER_VIDEO_DECODER);
 }
 
 static word codec_of(const struct codec_name *names, size_t count, const char *type) {
@@ -3265,34 +3250,36 @@ static void put32(int offset, word value) {
 }
 
 static void fill_mpeg_info(const struct tvh_live_service *service, int every_track) {
+  const struct maker_mpeg_layout *places = &maker_library_read()->places.mpeg;
   memset(mpeg_info, 0, sizeof mpeg_info);
   if (service->video_pid) {
-    put16(MPEG_VIDEO_COUNT, 1);
-    put16(MPEG_VIDEO_PID, service->video_pid);
-    put32(MPEG_VIDEO_CODEC, codec_of(video_codecs, sizeof video_codecs / sizeof video_codecs[0],
+    put16(places->video_count, 1);
+    put16(places->video_pid, service->video_pid);
+    put32(places->video_codec, codec_of(video_codecs, sizeof video_codecs / sizeof video_codecs[0],
       service->video_type));
   }
   if (!service->audio_pid) {
-    put16(MPEG_PCR_PID, service->pcr_pid);
+    put16(places->pcr_pid, service->pcr_pid);
     return;
   }
   const struct ts_tracks *tracks = &service->tracks;
   const int count = every_track && tracks->audio_count > 1 ? tracks->audio_count : 1;
-  put16(MPEG_AUDIO_COUNT, (uint16_t)count);
-  put16(MPEG_AUDIO_PID, service->audio_pid);
-  put32(MPEG_AUDIO_CODEC, codec_of(audio_codecs, sizeof audio_codecs / sizeof audio_codecs[0],
+  put16(places->audio_count, (uint16_t)count);
+  put16(places->audio_pid, service->audio_pid);
+  put32(places->audio_codec, codec_of(audio_codecs, sizeof audio_codecs / sizeof audio_codecs[0],
     service->audio_type));
   for (int i = 1; i < count; i++) {
     const struct ts_audio_track *track = &tracks->audio[i];
-    put16(MPEG_AUDIO_PID + 2 * i, track->pid);
-    put32(MPEG_AUDIO_CODEC + 4 * i, codec_of(audio_codecs,
+    put16(places->audio_pid + 2 * i, track->pid);
+    put32(places->audio_codec + 4 * i, codec_of(audio_codecs,
       sizeof audio_codecs / sizeof audio_codecs[0], track->codec));
   }
-  for (int i = 0; i < count && i < tracks->audio_count; i++) {
+  const int names_fit = places->names_fit;
+  for (int i = 0; names_fit && i < count && i < tracks->audio_count; i++) {
     memcpy(mpeg_info + MPEG_AUDIO_LANGUAGE + MPEG_AUDIO_LANGUAGE_BYTES * i,
       tracks->audio[i].language, 3);
   }
-  put16(MPEG_PCR_PID, service->pcr_pid);
+  put16(places->pcr_pid, service->pcr_pid);
 }
 
 static int audio_tracks_allowed(void) {
@@ -3425,14 +3412,11 @@ static int read_file_tracks(const char *path, struct ts_tracks *tracks) {
   return rc;
 }
 
-static void put_settop_word(int offset, word value) {
-  memcpy(gSettopParams + offset, &value, sizeof value);
-}
-
 static void apply_surround_sound(const char *reason) {
   const struct surround_sound_modes modes = surround_sound_modes(sound_choice());
-  put_settop_word(SETTOP_HDMI_AUDIO_MODE, (word)modes.hdmi);
-  put_settop_word(SETTOP_SPDIF_MODE, (word)modes.spdif);
+  if (!maker_can(MAKER_SOUND_CHOICE)) return;
+  maker_put_word(MAKER_HDMI_AUDIO_MODE, (word)modes.hdmi);
+  maker_put_word(MAKER_SPDIF_MODE, (word)modes.spdif);
   const int reconnect = playing && !pip.open;
   if (reconnect) {
     ys_set_audio_all_change();
@@ -3440,21 +3424,19 @@ static void apply_surround_sound(const char *reason) {
   }
   say("PLAYER SURROUND_SOUND REASON=%s CHOICE=%s HDMI_MODE=%u SPDIF_MODE=%u RECONNECTED=%d "
     "PCM_ACTIVE=%u PASSTHROUGH_ACTIVE=%u", reason, surround_sound_name(sound_choice()),
-    (unsigned)modes.hdmi, (unsigned)modes.spdif, reconnect, settop_word(SETTOP_PCM_ACTIVE),
-    settop_word(SETTOP_PASSTHROUGH_ACTIVE));
+    (unsigned)modes.hdmi, (unsigned)modes.spdif, reconnect, maker_word(MAKER_PCM_ACTIVE),
+    maker_word(MAKER_PASSTHROUGH_ACTIVE));
 }
 
 static void enable_dolby_decode(void) {
-  say("PLAYER DOLBY BEFORE AC3=%u DDP=%u", settop_word(SETTOP_AC3_LICENCE),
-    settop_word(SETTOP_DDP_LICENCE));
-  put_settop_word(SETTOP_AC3_LICENCE, 1);
-  put_settop_word(SETTOP_DDP_LICENCE, 1);
-}
-
-static word settop_word(int offset) {
-  word value;
-  memcpy(&value, gSettopParams + offset, sizeof value);
-  return value;
+  if (!maker_can(MAKER_DOLBY_SOUND)) {
+    say("PLAYER DOLBY OFF AC3_AND_EAC3_CHANNELS_CAN_BE_SILENT");
+    return;
+  }
+  say("PLAYER DOLBY BEFORE AC3=%u DDP=%u", maker_word(MAKER_AC3_LICENCE),
+    maker_word(MAKER_DDP_LICENCE));
+  maker_put_word(MAKER_AC3_LICENCE, 1);
+  maker_put_word(MAKER_DDP_LICENCE, 1);
 }
 
 static long monotonic_seconds(void) {

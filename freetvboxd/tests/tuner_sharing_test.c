@@ -13,7 +13,7 @@ static void expect(int condition, const char *name) {
 }
 
 static void expect_json(int on, int allowed, const char *part, const char *name) {
-  const struct tuner_sharing_state state = {on, allowed, "Mum's \"box\"", "02:00:00:00:00:01"};
+  const struct tuner_sharing_state state = {on, 3, allowed, "Mum's \"box\"", "02:00:00:00:00:01"};
   char *json = tuner_sharing_json(&state);
   expect(json && strstr(json, part), name);
   free(json);
@@ -53,6 +53,12 @@ int main(void) {
   expect_json(1, 1, "\"on\":true,\"allowed\":true", "on for a home device");
   expect_json(1, 0, "\"on\":true,\"allowed\":false", "on, but not for this device");
   expect_json(0, 1, "\"on\":false,\"allowed\":false", "off allows nobody");
+  expect_json(1, 1, "\"tuners\":3", "the number of shared tuners");
+  for (int count = 1; count <= 4; count++) {
+    expect(tuner_sharing_count(count) == count, "1 to 4 fit");
+  }
+  expect(tuner_sharing_count(0) == 1 && tuner_sharing_count(5) == 1 && tuner_sharing_count(-2) == 1,
+    "any other count is 1");
   expect_json(1, 1, "Mum's \\\"box\\\"", "the name is escaped");
   if (failures) return 1;
   printf("tuner sharing tests passed\n");

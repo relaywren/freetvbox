@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <arpa/inet.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -17,7 +18,9 @@
 #include "freetvboxd.h"
 #include "apps_tuners.h"
 #include "bluetooth.h"
+#include "maker_library.h"
 #include "monotonic.h"
+#include "nexus_sizes.h"
 #include "voice.h"
 #include "welcome_video.h"
 #include "boot_cause.h"
@@ -35,6 +38,7 @@
 #include "tuner_sharing.h"
 #include "tvheadend_logins.h"
 #include "computer_pairing.h"
+#include "crash_note.h"
 #include "headphones_experiment.h"
 #include "pad_experiment.h"
 #include "deleted_api.h"
@@ -54,9 +58,11 @@
 #include "http_accept.h"
 #include "live_takeback.h"
 #include "live_watch.h"
+#include "fixed_address.h"
 #include "network.h"
 #include "next_airing.h"
 #include "outside_stream.h"
+#include "outside_stream_rules.h"
 #include "picture_shape.h"
 #include "box_restart.h"
 #include "player.h"
@@ -85,7 +91,6 @@
 #include "timeshift.h"
 #include "timeshift_readers.h"
 #include "settings.h"
-#include "timeshift_experiment.h"
 #include "still_there_experiment.h"
 #include "nexus_experiment.h"
 #include "library.h"
@@ -112,6 +117,7 @@
 #include "kids_menu_api.h"
 #include "ui_kids_intro_motion.h"
 #include "ui_kids.h"
+#include "tuner_layout.h"
 #include "tv_cec.h"
 #include "tailnet.h"
 #include "update_window.h"
@@ -121,7 +127,6 @@
 
 typedef uint32_t word;
 
-void NEXUS_Platform_GetDefaultSettings(void *settings);
 int NEXUS_Platform_Init_tagged(void *settings, const void *memory_settings, word version,
   word api_version, word struct_size);
 int DTV_frontend_init(void);
@@ -157,24 +162,16 @@ void *NEXUS_PidChannel_Open(word parser_band, uint16_t pid, const void *settings
 void NEXUS_PidChannel_Close(void *pid_channel);
 
 #define NEXUS_ANY_ID 0xfefefefeU
-#define PLATFORM_VERSION 0x17c9fU
-#define PLATFORM_API_VERSION 0xf02U
 #define AUDIO_SWITCH_WAIT_MS 1500
-#define PLATFORM_STRUCT_SIZE 0x1060U
-#define PLATFORM_OPEN_FRONTENDS_BYTE 3
 #define RECPUMP_DATA_READY_CALLBACK 1
 #define RECPUMP_DATA_BUFFER_SIZE 2
 #define RECPUMP_LARGE_BUFFER (12U * 188U * 4096U + 68U)
+#define RECPUMP_SMALLEST_BUFFER (64U * 1024U)
+#define CALLBACK_WORDS 3
 #define RECPUMP_DATA_READY_CONTEXT 2
 #define RECPUMP_DATA_READY_PARAM 3
 #define STALL_LOG_MS 200
-#define MODULE_PARSER_BAND 11
-#define MODULE_FREQUENCY_KHZ 14
-#define MODULE_BANDWIDTH 16
-#define MODULE_BUS 4
-#define MODULE_DEMODULATOR_ADDRESS 12
-#define MODULE_TUNER_ADDRESS 13
-#define MODULE_LOCK_STATUS 26
+#define TUNER_CONFIG_FILE "/home/hybroad/share/.DTV_frontend_config.cfg"
 #define DEMOD_STREAM_LOCK 28
 #define DEMOD_LOCKED_WORD 1
 
@@ -198,12 +195,11 @@ void NEXUS_PidChannel_Close(void *pid_channel);
 #define LOCAL_CONNECTION_RESERVE 16
 #define SEND_TIMEOUT_S 10
 #define CLAIM_WAIT_MS 3000
-#define OUTSIDE_STREAM_HANDBACK_MS 6000
 #define GUIDE_GRAB_HANDOVER_MS 10000
 #define LIVE_TV_KEEP_MS 15000
 #define SIGNAL_SETTLE_MS 500
 #define SIGNAL_THOUSANDTHS_PER_PERCENT 10
-#define FREETVBOXD_VERSION "1.0.3"
+#define FREETVBOXD_VERSION "1.0.12"
 #define AGENTS_DIRECTORY "/tmp/sda1/freetvbox/agents"
 #define DEVELOPER_DIRECTORY "/tmp/sda1/freetvbox/ssh"
 #define DATA_DIRECTORY "/tmp/sda1/freetvbox"
@@ -255,7 +251,7 @@ struct mux {
   word pump_settings[1024];
   volatile unsigned callback_counts[3];
   volatile unsigned parser_counts[3];
-  word parser_settings[64];
+  word parser_settings[1024];
 };
 
 struct slot {
@@ -293,7 +289,6 @@ static pthread_mutex_t frontend_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t connections_lock = PTHREAD_MUTEX_INITIALIZER;
 static int connections;
 static int connections_full;
-static word platform_settings[4096];
 static char box_mac[18] = "unknown";
 static int tuners_ready;
 static int tuners_resting;
@@ -303,6 +298,7 @@ static int last_strength[TUNERS];
 static int last_quality[TUNERS];
 
 static int initialise_hardware(void);
+static int platform_result = -1;
 static int signal_read_wanted(const struct slot *slot);
 static void rest_or_wake_tuners(void);
 static int all_tuners_idle(void);
@@ -381,8 +377,11 @@ static void note_stream_errors(uint32_t frequency_hz, struct ts_errors *errors, 
 static int reply_signal_groups(int client, const char *method, const char *path);
 static int reply_speed_test(int client, const char *method, const char *path);
 static struct slot *take_slot_from_guide_grab(const struct request *request);
-static int take_tuner_from_outside_stream(const struct request *request, int client);
-static int recording_waits_for_tuner(uint32_t frequency_hz);
+static int64_t take_tuner_from_outside_stream(const struct request *request, int client,
+  struct outside_stream_wait *wait);
+static int64_t stop_outside_streams_for_tv(struct outside_stream_wait *wait);
+static int64_t stop_outside_streams(enum outside_stream_reason reason, const cJSON *subscriptions,
+  struct outside_stream_wait *wait);
 static int take_tuner_from_live_tv(const struct request *request, int client);
 static void keep_live_slots_for_recording(void);
 static int mux_busy_elsewhere(uint32_t frequency_hz);
@@ -487,6 +486,7 @@ int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IONBF, 0);
   setvbuf(stderr, NULL, _IONBF, 0);
   signal(SIGPIPE, SIG_IGN);
+  crash_note_start();
   saved_clock_trust_restored(boot_cause_note_box() == BOOT_CAUSE_PLANNED);
   chip_watchdog_note_boot();
   reset_settings_finish(DATA_DIRECTORY, FREETVBOXD_VERSION);
@@ -636,8 +636,21 @@ static int display_wanted(void) {
   return flag && *flag == '1';
 }
 
+int NEXUS_Platform_Init_tagged(void *settings, const void *memory_settings, word version,
+  word api_version, word struct_size) {
+  int (*real_init)(void *, const void *, word, word, word);
+  *(void **)&real_init = dlsym(RTLD_NEXT, "NEXUS_Platform_Init_tagged");
+  platform_result = real_init
+    ? real_init(settings, memory_settings, version, api_version, struct_size)
+    : -1;
+  say("MAKER_START", "RC=%d VERSION=%u API=%#x SIZE=%u", platform_result, version, api_version,
+    struct_size);
+  return platform_result;
+}
+
 static int initialise_platform(void) {
   chip_watchdog_note_nexus_opened();
+  maker_library_read();
   if (display_wanted()) {
     const int board = display_board_init();
     say("BOARD_INIT", "RC=%d HDCP_DISABLED=%d", board, display_hdcp_disabled());
@@ -646,12 +659,12 @@ static int initialise_platform(void) {
     say("DISPLAY_START", "RC=%d", display_start(FREETVBOXD_VERSION, read_tuners_for_display));
     wifi_start();
     network_start();
+    fixed_address_start();
     return 0;
   }
-  NEXUS_Platform_GetDefaultSettings(platform_settings);
-  ((unsigned char *)platform_settings)[PLATFORM_OPEN_FRONTENDS_BYTE] = 0;
-  const int platform = NEXUS_Platform_Init_tagged(platform_settings, NULL, PLATFORM_VERSION,
-    PLATFORM_API_VERSION, PLATFORM_STRUCT_SIZE);
+  int (*const start)(void) = (int (*)(void))(uintptr_t)maker_function("ys_board_init");
+  const int asked = start ? start() : -1;
+  const int platform = asked ? asked : platform_result;
   say("PLATFORM_INIT", "RC=%d", platform);
   return platform ? 10 : 0;
 }
@@ -663,12 +676,16 @@ static int initialise_hardware(void) {
   const int frontend = DTV_frontend_init();
   say("FRONTEND_INIT", "RC=%d", frontend);
   if (frontend) return 11;
+  word *modules[TUNERS];
   for (int i = 0; i < TUNERS; i++) {
     slots[i].tag = i + 1;
     slots[i].client = -1;
-    slots[i].module = DTV_frontend_GetTunerModule(i + 1);
+    modules[i] = slots[i].module = DTV_frontend_GetTunerModule(i + 1);
     if (!slots[i].module) return 12;
-    say("TUNER", "TAG=%d PARSER_BAND=%u", i + 1, slots[i].module[MODULE_PARSER_BAND]);
+  }
+  tuner_layout_use(modules, TUNER_CONFIG_FILE, (word)(uintptr_t)MXL101SF_HY_LockStatus);
+  for (int i = 0; i < TUNERS; i++) {
+    say("TUNER", "TAG=%d PARSER_BAND=%u", i + 1, tuner_layout_parser_band(slots[i].module));
   }
   tuners_ready = 1;
   const struct signal_check_hooks signal_hooks = {tuner_free_for_signal_check,
@@ -988,7 +1005,7 @@ static void reply_update_state(int client) {
 }
 
 static void reply_network(int client) {
-  char body[400];
+  char body[800];
   network_describe_json(body, sizeof body);
   reply(client, 200, "application/json", body);
 }
@@ -1142,7 +1159,7 @@ static void reply_tuner_sharing(int client, const char *path) {
   box_name_network(name, sizeof name);
   const unsigned peer = tuner_sharing_peer_of(path);
   const struct tuner_sharing_state state = {settings_share_tuners(),
-    computer_pairing_allowed_peer(peer, 0), name, box_mac};
+    settings_share_tuner_count(), computer_pairing_allowed_peer(peer, 0), name, box_mac};
   char *json = tuner_sharing_json(&state);
   if (json) reply(client, 200, "application/json", json);
   else reply_json_error(client, 503, "Out of memory");
@@ -1930,18 +1947,11 @@ static void reply_experiment(int client, const char *path) {
     reply_still_there_experiment(client, path);
     return;
   }
-  if (!display_wanted() || strncmp(path, "/experiment/timeshift", 21)) {
-    reply(client, 404, "text/plain", "Use /experiment/timeshift?step=probe|start|stop|files, "
-      "/experiment/pcm-tone, /experiment/blit, /experiment/cec-off?variant=direct, "
-      "/experiment/led?call=NAME&arg=N, /experiment/recording-light[?light=NAME] or "
-      "/experiment/bt-audio?step=NAME, /experiment/bt-pad?step=NAME or "
-      "/experiment/kids-intro?play=NAME, /experiment/still-there?quiet=N&wait=N or "
-      "/experiment/player-calls\n");
-    return;
-  }
-  char body[4096];
-  timeshift_experiment_run(path, body, sizeof body);
-  reply(client, 200, "text/plain", body);
+  reply(client, 404, "text/plain", "Use /experiment/pcm-tone, /experiment/blit, /experiment/cec-off?variant=direct, "
+    "/experiment/led?call=NAME&arg=N, /experiment/recording-light[?light=NAME] or "
+    "/experiment/bt-audio?step=NAME, /experiment/bt-pad?step=NAME or "
+    "/experiment/kids-intro?play=NAME, /experiment/still-there?quiet=N&wait=N or "
+    "/experiment/player-calls\n");
 }
 
 static void reply_developer(int client, const char *method, const char *path,
@@ -2729,8 +2739,8 @@ static struct slot *claim_slot(const struct request *request, int client) {
   const int64_t started = monotonic_ms();
   struct live_takeback_wait wait = live_takeback_wait_start(started, started + CLAIM_WAIT_MS);
   const int for_recording = client >= 0 && !request->lock_only;
-  int outside_stream_asked = 0;
-  int outside_stream_stopped = 0;
+  struct outside_stream_wait outside = outside_stream_wait_start(
+    started + OUTSIDE_STREAM_GRACE_MS, for_recording && outside_stream_active());
   for (;;) {
     if (nobody_waits(client, request->lock_only)) return NULL;
     struct slot *slot = try_claim_slot(request, client);
@@ -2742,17 +2752,16 @@ static struct slot *claim_slot(const struct request *request, int client) {
       pause_ms(50);
       continue;
     }
-    if (slot && outside_stream_stopped) outside_stream_note(OUTSIDE_STREAM_FOR_RECORDING);
+    if (slot && outside.stopped) outside_stream_note(OUTSIDE_STREAM_FOR_RECORDING);
     if (slot || monotonic_ms() >= wait.deadline) {
       if (wait.asked) end_live_tv_ask();
       return slot;
     }
-    if (!outside_stream_asked && take_tuner_from_outside_stream(request, client)) {
-      outside_stream_stopped = 1;
-      wait.deadline = monotonic_ms() + OUTSIDE_STREAM_HANDBACK_MS;
+    if (outside_stream_wait_turn(&outside, monotonic_ms())) {
+      const int64_t deadline = take_tuner_from_outside_stream(request, client, &outside);
+      if (deadline > wait.deadline) wait.deadline = deadline;
     }
-    outside_stream_asked = 1;
-    const int can_take = for_recording && !outside_stream_stopped;
+    const int can_take = for_recording && outside.done;
     if (live_takeback_wait_turn(&wait, monotonic_ms(), live_takeback_hold_off_end(), can_take)) {
       live_takeback_wait_answer(&wait, monotonic_ms(), take_tuner_from_live_tv(request, client));
     }
@@ -2886,17 +2895,39 @@ static void note_stream_errors(uint32_t frequency_hz, struct ts_errors *errors, 
   if (found) signal_check_note_errors(frequency_hz, found);
 }
 
-static int take_tuner_from_outside_stream(const struct request *request, int client) {
-  if (client < 0 || request->lock_only || !outside_stream_active()) return 0;
-  return recording_waits_for_tuner(request->frequency_hz) &&
-    outside_stream_evict(OUTSIDE_STREAM_FOR_RECORDING);
+static int64_t take_tuner_from_outside_stream(const struct request *request, int client,
+  struct outside_stream_wait *wait) {
+  cJSON *subscriptions = tvh_get_json("/api/status/subscriptions");
+  const int recording_waits = subscriptions && !client_gone(client) &&
+    subscriptions_record_on(subscriptions, request->frequency_hz);
+  int64_t deadline = 0;
+  const uint32_t grab_hz = recording_waits && !wait->grab_cut
+    ? subscriptions_grab_only_frequency(subscriptions)
+    : 0;
+  if (grab_hz && cut_guide_grab_on(grab_hz)) {
+    deadline = outside_stream_wait_grab_cut(wait, monotonic_ms());
+  } else if (recording_waits) {
+    deadline = stop_outside_streams(OUTSIDE_STREAM_FOR_RECORDING, subscriptions, wait);
+  } else {
+    outside_stream_wait_later(wait, monotonic_ms());
+  }
+  cJSON_Delete(subscriptions);
+  return deadline;
 }
 
-static int recording_waits_for_tuner(uint32_t frequency_hz) {
+static int64_t stop_outside_streams_for_tv(struct outside_stream_wait *wait) {
   cJSON *subscriptions = tvh_get_json("/api/status/subscriptions");
-  const int waits = subscriptions && subscriptions_record_on(subscriptions, frequency_hz);
+  const int64_t deadline = stop_outside_streams(OUTSIDE_STREAM_FOR_TV, subscriptions, wait);
   cJSON_Delete(subscriptions);
-  return waits;
+  return deadline;
+}
+
+static int64_t stop_outside_streams(enum outside_stream_reason reason, const cJSON *subscriptions,
+  struct outside_stream_wait *wait) {
+  const int stops_all = outside_stream_wait_stops_all(wait);
+  int stopped = outside_stream_evict(reason, stops_all ? NULL : subscriptions);
+  if (!stopped && wait->stopped) stopped = outside_stream_evict(reason, NULL);
+  return outside_stream_wait_answer(wait, monotonic_ms(), stopped);
 }
 
 static int take_tuner_from_live_tv(const struct request *request, int client) {
@@ -3296,12 +3327,15 @@ static void *stream_worker(void *argument) {
 }
 
 static int start_tune(struct slot *slot) {
-  slot->module[MODULE_FREQUENCY_KHZ] = slot->frequency_hz / 1000;
-  slot->module[MODULE_BANDWIDTH] = slot->bandwidth_mhz;
+  if (tuner_layout_is_lost()) {
+    say("TUNE_REFUSED", "TUNER=%d REASON=TUNER_LAYOUT_LOST", slot->tag);
+    return -1;
+  }
+  tuner_layout_set_frequency(slot->module, slot->frequency_hz / 1000, slot->bandwidth_mhz);
   const int rc = DTV_frontend_Tune(slot->module);
   if (rc) {
     say("TUNE_FAILED", "TUNER=%d FREQUENCY=%u RC=%d BUS=%u ADDRESS=%x", slot->tag, slot->frequency_hz,
-      rc, slot->module[MODULE_BUS], slot->module[MODULE_DEMODULATOR_ADDRESS]);
+      rc, tuner_layout_bus(slot->module), tuner_layout_demodulator(slot->module));
   }
   return rc;
 }
@@ -3327,7 +3361,7 @@ static int tune_and_lock(struct slot *slot) {
 }
 
 static int polls_without_waiting(const struct slot *slot) {
-  return slot->module[MODULE_LOCK_STATUS] == (word)(uintptr_t)MXL101SF_HY_LockStatus;
+  return tuner_layout_uses_lock_call(slot->module, (word)(uintptr_t)MXL101SF_HY_LockStatus);
 }
 
 static void note_lock(struct slot *slot, int locked) {
@@ -3349,8 +3383,8 @@ static int locked_now(void *argument) {
   const word *module = slot->module;
   word answer[4] = {0};
   pthread_mutex_lock(&frontend_lock);
-  HY_MXL101SF_HY_setAddInfo(module[MODULE_BUS], module[MODULE_DEMODULATOR_ADDRESS],
-    module[MODULE_TUNER_ADDRESS]);
+  HY_MXL101SF_HY_setAddInfo(tuner_layout_bus(module), tuner_layout_demodulator(module),
+    tuner_layout_tuner_address(module));
   const int failed = MxLWare_API_GetDemodStatus(DEMOD_STREAM_LOCK, answer);
   pthread_mutex_unlock(&frontend_lock);
   return !failed && answer[DEMOD_LOCKED_WORD] == 1;
@@ -3373,9 +3407,22 @@ static int lock_alone(struct slot *slot) {
   return locked;
 }
 
+static int looks_like_a_buffer_size(word bytes) {
+  return bytes >= RECPUMP_SMALLEST_BUFFER && bytes <= RECPUMP_LARGE_BUFFER;
+}
+
+static int words_are_empty(const word *settings, int first, int count) {
+  for (int i = 0; i < count; i++) if (settings[first + i]) return 0;
+  return 1;
+}
+
 static void *open_recpump(word *settings) {
   NEXUS_Recpump_GetDefaultOpenSettings(settings);
   const word default_size = settings[RECPUMP_DATA_BUFFER_SIZE];
+  if (!looks_like_a_buffer_size(default_size)) {
+    say("RECPUMP_USUAL_BUFFER", "WORD=%u", default_size);
+    return NEXUS_Recpump_Open(NEXUS_ANY_ID, settings);
+  }
   settings[RECPUMP_DATA_BUFFER_SIZE] = RECPUMP_LARGE_BUFFER;
   void *pump = NEXUS_Recpump_Open(NEXUS_ANY_ID, settings);
   if (pump) return pump;
@@ -3408,11 +3455,29 @@ static void count_parser_callback(void *context, int param) {
   if (param >= 0 && param < 3) __sync_fetch_and_add(&mux->parser_counts[param], 1);
 }
 
+static int is_free_for(word value, void (*callback)(void *, int)) {
+  return !value || value == (word)(uintptr_t)callback;
+}
+
+static int parser_callbacks_fit(const struct mux *mux) {
+  void *const band = (void *)(uintptr_t)mux->parser_band;
+  if (!nexus_size_fits(NEXUS_SIZE_PARSER_BAND, band)) return 0;
+  for (int i = 0; i < 3; i++) {
+    const word callback = mux->parser_settings[parser_callback_words[i]];
+    if (!is_free_for(callback, count_parser_callback)) return 0;
+  }
+  return 1;
+}
+
 static void watch_parser_band(struct mux *mux) {
   NEXUS_ParserBand_GetSettings(mux->parser_band, mux->parser_settings);
   const unsigned char *flags = (const unsigned char *)mux->parser_settings;
   say("PARSER_BAND", "BAND=%u SOURCE=%u INPUT=%u CC_CHECK=%u TEI_IGNORE=%u", mux->parser_band,
     mux->parser_settings[0], mux->parser_settings[1], flags[24], flags[25]);
+  if (!parser_callbacks_fit(mux)) {
+    say("PARSER_BAND", "BAND=%u ERROR_COUNTERS=OFF", mux->parser_band);
+    return;
+  }
   for (int i = 0; i < 3; i++) {
     const int word_index = parser_callback_words[i];
     mux->parser_settings[word_index] = (word)(uintptr_t)count_parser_callback;
@@ -3430,8 +3495,10 @@ static void count_callback(void *context, int param) {
 }
 
 static void watch_callbacks(struct mux *mux) {
+  if (!nexus_size_fits(NEXUS_SIZE_RECPUMP, mux->pump)) return;
   for (int i = 0; i < 3; i++) {
     const int word_index = watched_callback_words[i];
+    if (!words_are_empty(mux->pump_settings, word_index, CALLBACK_WORDS)) continue;
     mux->pump_settings[word_index] = (word)(uintptr_t)count_callback;
     mux->pump_settings[word_index + 1] = (word)(uintptr_t)mux;
     mux->pump_settings[word_index + 2] = (word)i;
@@ -3440,7 +3507,7 @@ static void watch_callbacks(struct mux *mux) {
 
 static int open_mux(struct mux *mux, word *module) {
   memset(mux, 0, sizeof *mux);
-  mux->parser_band = module[MODULE_PARSER_BAND];
+  mux->parser_band = tuner_layout_parser_band(module);
   if (!mux->parser_band) return 19;
   if (DTV_frontend_ConnectParserBand(module, mux->parser_band)) return 20;
   watch_parser_band(mux);
@@ -3453,9 +3520,12 @@ static int open_pump(struct mux *mux) {
   NEXUS_PidChannel_GetDefaultSettings(mux->pid_settings);
   NEXUS_Recpump_GetDefaultAddPidChannelSettings(mux->add_settings);
   NEXUS_Recpump_GetSettings(mux->pump, mux->pump_settings);
-  mux->pump_settings[RECPUMP_DATA_READY_CALLBACK] = (word)(uintptr_t)ignore_data_ready;
-  mux->pump_settings[RECPUMP_DATA_READY_CONTEXT] = 0;
-  mux->pump_settings[RECPUMP_DATA_READY_PARAM] = 0;
+  if (words_are_empty(mux->pump_settings, RECPUMP_DATA_READY_CALLBACK, CALLBACK_WORDS)) {
+    mux->pump_settings[RECPUMP_DATA_READY_CALLBACK] = (word)(uintptr_t)ignore_data_ready;
+  } else {
+    say("RECPUMP_SETTINGS", "DATA_READY_WORD=%#x KEPT",
+      mux->pump_settings[RECPUMP_DATA_READY_CALLBACK]);
+  }
   watch_callbacks(mux);
   return NEXUS_Recpump_SetSettings(mux->pump, mux->pump_settings) ? 27 : 0;
 }
@@ -3700,12 +3770,18 @@ int freetvboxd_live_claim_from_guide_grab(uint32_t frequency_hz, uint32_t **modu
 }
 
 int freetvboxd_live_claim_from_outside_stream(uint32_t frequency_hz, uint32_t **module) {
-  if (!outside_stream_evict(OUTSIDE_STREAM_FOR_TV)) return FREETVBOXD_LIVE_BUSY;
+  if (!outside_stream_active()) return FREETVBOXD_LIVE_BUSY;
+  struct outside_stream_wait outside = outside_stream_wait_start(monotonic_ms(), 1);
+  int64_t deadline = stop_outside_streams_for_tv(&outside);
+  if (!outside.stopped) return FREETVBOXD_LIVE_BUSY;
   const struct request request = {0, 0, frequency_hz, DEFAULT_BANDWIDTH_MHZ};
-  const int64_t deadline = monotonic_ms() + OUTSIDE_STREAM_HANDBACK_MS;
   struct slot *slot = try_claim_slot(&request, -1);
   while (!slot && monotonic_ms() < deadline && !nobody_waits(-1, 0)) {
     take_back_signal_check_slot();
+    if (outside_stream_wait_turn(&outside, monotonic_ms())) {
+      const int64_t later = stop_outside_streams_for_tv(&outside);
+      if (later > deadline) deadline = later;
+    }
     pause_ms(100);
     slot = try_claim_slot(&request, -1);
   }
@@ -3792,7 +3868,7 @@ struct freetvboxd_tap *freetvboxd_tap_open(int tag, const uint16_t *pids, unsign
   if (!tap) return NULL;
   tap->tag = tag;
   struct mux *mux = &tap->mux;
-  mux->parser_band = slots[tag - 1].module[MODULE_PARSER_BAND];
+  mux->parser_band = tuner_layout_parser_band(slots[tag - 1].module);
   int rc = mux->parser_band ? open_pump(mux) : 19;
   for (unsigned i = 0; i < count && !rc; i++) want_pid(mux, pids[i]);
   if (!rc) rc = open_new_channels(mux);

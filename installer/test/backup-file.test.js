@@ -175,3 +175,7 @@ test('a backup finds its channels by name on a box with new channel ids, and nam
   assert.deepEqual(missingLines(result.missing),
     ['Favourite channels: SBS ONE.', 'Remote buttons: Apps button.'])
 })
+
+test('a folder in place of a backup file gets a plain message', async () => {
+  await assert.rejects(readBackupFile(os.tmpdir()), /That is a folder, not a backup file/)
+})

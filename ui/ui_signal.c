@@ -11,7 +11,7 @@
 #define SIGNAL_METER_WIDTH ui_px(170)
 #define SIGNAL_METER_HEIGHT ui_px(8)
 #define SIGNAL_LINE_GAP ui_px(1)
-#define SIGNAL_ROWS (UI_SIGNAL_GROUPS + 1)
+#define SIGNAL_ROWS (UI_SIGNAL_GROUPS + 2)
 #define CHECKED_NOW_SECONDS 60
 
 struct signal_row {
@@ -38,7 +38,7 @@ static void show_reading(struct signal_row *row, const struct ui_signal_group *g
 static void describe_check(const struct ui_signal_group *group, const struct ui_status *status,
   char *out, size_t size);
 static void describe_errors(const struct ui_signal_group *group, char *out, size_t size);
-static void show_other_screen(struct signal_row *row, const struct ui_status *status);
+static void show_watching(struct signal_row *row, const char *who, const char *channels);
 static void set_shown(lv_obj_t *object, int shown);
 
 lv_obj_t *ui_signal_create(lv_obj_t *parent, int y) {
@@ -60,7 +60,10 @@ void ui_signal_show(const struct ui_status *status) {
   const struct ui_signal *signal = &status->signal;
   for (int i = 0; i < signal->count; i++) show_group(&rows[i], &signal->groups[i], status);
   row_count = signal->count;
-  if (status->outside_stream[0]) show_other_screen(&rows[row_count++], status);
+  const char *screen = status->outside_stream;
+  const char *apps = status->outside_app_stream;
+  if (screen[0]) show_watching(&rows[row_count++], "Another screen", screen);
+  if (apps[0]) show_watching(&rows[row_count++], "Plex or Jellyfin", apps);
   for (int i = 0; i < SIGNAL_ROWS; i++) set_shown(rows[i].box, i < row_count);
   set_shown(nothing, row_count == 0);
   const int visible = LV_CLAMP(1, row_count, SIGNAL_VISIBLE_ROWS);
@@ -180,9 +183,13 @@ static void describe_errors(const struct ui_signal_group *group, char *out, size
     group->errors == 1 ? "" : "s");
 }
 
-static void show_other_screen(struct signal_row *row, const struct ui_status *status) {
-  lv_label_set_text(row->names, status->outside_in_app ? "Plex or Jellyfin" : "Another screen");
-  lv_label_set_text_fmt(row->tuning, "Watching %s", status->outside_stream);
+static void show_watching(struct signal_row *row, const char *who, const char *channels) {
+  char watching[UI_LONG_TEXT + sizeof "Watching "];
+  char text[sizeof watching + 4];
+  snprintf(watching, sizeof watching, "Watching %s", channels);
+  ui_text_fit(text, sizeof text, row->tuning, watching, SIGNAL_NAMES_WIDTH, 1);
+  lv_label_set_text(row->names, who);
+  lv_label_set_text(row->tuning, text);
   lv_label_set_text(row->reading, "");
   set_shown(row->errors, 0);
   set_shown(row->meter, 0);

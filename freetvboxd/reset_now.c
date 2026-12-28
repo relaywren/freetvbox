@@ -6,6 +6,7 @@
 #include "box_restart.h"
 #include "channel_scan.h"
 #include "developer_access.h"
+#include "fixed_address.h"
 #include "reset_now.h"
 #include "reset_settings.h"
 #include "tailnet.h"
@@ -96,6 +97,7 @@ static void *run_reset(void *unused) {
     return NULL;
   }
   printf("FREETVBOXD RESET REQUESTED\n");
+  fixed_address_forget();
   revoke_access();
   box_restart();
   return NULL;

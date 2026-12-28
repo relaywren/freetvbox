@@ -125,7 +125,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.payload.outputs.tag }}
         run: |
-          gh release upload "$TAG" --clobber \
-            builds/Freetvbox-Installer-Mac-Apple-silicon.dmg \
-            builds/Freetvbox-Installer-Mac-Intel.dmg \
-            builds/Freetvbox-Installer-Windows.exe
+          for system in Mac-Apple-silicon.dmg Mac-Intel.dmg Windows.exe; do
+            cp "builds/Freetvbox-Installer-$system" "builds/Freetvbox-Installer-${TAG#v}-$system"
+          done
+          gh release upload "$TAG" --clobber builds/Freetvbox-Installer-*

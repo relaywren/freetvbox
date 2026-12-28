@@ -7,6 +7,7 @@
 #include "remote_buttons.h"
 #include "settings_api.h"
 #include "timeshift_rules.h"
+#include "tuner_sharing.h"
 #include "ui.h"
 #include "ui_playback_rules.h"
 
@@ -43,11 +44,12 @@ static const char *const radio_blacks[] = {
 static const char *const button_places[] = {
   "nothing", "live_tv", "guide", "recordings", "radio", "games", "search",
 };
-static const char *const tv_only_names[] = {"wifi", "bluetooth", "remote_learning"};
+static const char *const tv_only_names[] = {"wifi", "ip_address", "bluetooth", "remote_learning"};
 static const int clock_values[] = {12, 24};
 static const int screensaver_values[] = UI_SCREENSAVER_MINUTE_CHOICES;
 static const int standby_values[] = NO_USE_CHOICES;
 static const int live_pause_values[] = TIMESHIFT_HOUR_CHOICES;
+static const int shared_tuner_values[] = TUNER_SHARING_CHOICES;
 static const int skip_values[] = UI_SKIP_CHOICES;
 static const int scroll_bar_inset_values[] = UI_SCROLL_BAR_INSET_CHOICES;
 
@@ -63,6 +65,7 @@ static const struct choice_list clock_choices = CHOICES(clock_values);
 static const struct choice_list screensaver_choices = CHOICES(screensaver_values);
 static const struct choice_list standby_choices = CHOICES(standby_values);
 static const struct choice_list live_pause_choices = CHOICES(live_pause_values);
+static const struct choice_list shared_tuner_choices = CHOICES(shared_tuner_values);
 static const struct choice_list skip_choices = CHOICES(skip_values);
 static const struct choice_list scroll_bar_inset_choices = CHOICES(scroll_bar_inset_values);
 
@@ -87,6 +90,7 @@ static const struct field fields[SETTING_COUNT] = {
   [SETTING_AUTO_DELETE_WATCHED] = {"auto_delete_watched", FIELD_SWITCH, 1, NULL, 0},
   [SETTING_KEEP_DELETED] = {"keep_deleted_recordings", FIELD_SWITCH, 1, NULL, 0},
   [SETTING_SHARE_TUNERS] = {"share_tuners", FIELD_SWITCH, 1, NULL, 0},
+  [SETTING_SHARE_TUNER_COUNT] = {"share_tuner_count", FIELD_CHOICE, 1, NULL, 0},
   [SETTING_WATCH_CHANNELS] = {"watch_channels", FIELD_NAMED, 1, NAMED(watch_channels)},
   [SETTING_AD_BREAK_DETECTION] = {"ad_break_detection", FIELD_SWITCH, 1, NULL, 0},
   [SETTING_SKIP_AD_BREAKS] = {"skip_ad_breaks", FIELD_SWITCH, 1, NULL, 0},
@@ -316,6 +320,7 @@ static int choices_of(enum settings_field field, int *out) {
   if (field == SETTING_SCREENSAVER_MINUTES) return copy_choices(screensaver_choices, out);
   if (field == SETTING_STANDBY_AFTER) return copy_choices(standby_choices, out);
   if (field == SETTING_LIVE_PAUSE_HOURS) return copy_choices(live_pause_choices, out);
+  if (field == SETTING_SHARE_TUNER_COUNT) return copy_choices(shared_tuner_choices, out);
   const int skip = field == SETTING_SKIP_BACK_SECONDS || field == SETTING_SKIP_FORWARD_SECONDS;
   if (skip) return copy_choices(skip_choices, out);
   if (field == SETTING_SCROLL_BAR_INSET) return copy_choices(scroll_bar_inset_choices, out);

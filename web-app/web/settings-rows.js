@@ -151,6 +151,7 @@ export const SETTING_SECTIONS = [
     ]},
   {group: 'network', rows: [
     {name: 'wifi', label: 'Wi-Fi', tvOnly: true},
+    {name: 'ip_address', label: 'IP address', tvOnly: true},
     {name: 'network_symbol_always', label: 'Always show network symbol',
       note: 'The symbol is near the clock on the TV. When this is off, it shows for a moment ' +
         'when the connection changes, and for as long as there is no connection.'},

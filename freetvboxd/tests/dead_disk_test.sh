@@ -17,6 +17,7 @@ main() {
   trap remove_disk EXIT
   make_disk
   test_good_disk_starts
+  test_whole_disk_starts
   test_missing_disk_shows_the_screen
   test_late_disk_starts_after_a_restart
   test_unreadable_disk_shows_the_screen
@@ -33,6 +34,33 @@ test_good_disk_starts() {
   boot_box
   expect "$(cat $root/started 2> /dev/null)" a "good disk: Freetvbox starts"
   expect "$(count_of screens) $(count_of reboots)" "0 0" "good disk: no screen, no restart"
+}
+
+test_whole_disk_starts() {
+  boot_setup
+  whole_disk_only
+  for start in 1 2; do
+    boot_box
+    expect "$(cat $root/started 2> /dev/null)" a "whole disk: Freetvbox starts at start $start"
+    expect "$(grep -c "^$root/dev/sda $root/disk xfs" /proc/mounts)" 1 "whole disk: mounted at start $start"
+  done
+  expect "$(count_of screens) $(count_of reboots)" "0 0" "whole disk: no screen, no restart"
+  expect "$(grep -c 'no partition table' $root/home/boot.log)" 1 "whole disk: one line in the log"
+  rm $root/sys/block/sda
+  for start in 1 2; do
+    boot_box
+    expect "$(count_of screens) $(count_of reboots)" "$start $start" "whole disk elsewhere: start $start"
+  done
+}
+
+whole_disk_only() {
+  local controller=devices/platform/strict-ahci.0
+  local disk=$controller/ata1/host0/target0:0:0/0:0:0:0/block/sda
+  mv $root/dev/sda1 $root/dev/sda
+  mkdir -p $root/sys/block $root/sys/$disk $root/sys/$controller/ata2
+  ln -s ../$disk $root/sys/block/sda
+  printf '#!/bin/sh\n[ "$1" = 77 ] && exec %s 30\nexec %s 0.05\n' "$(command -v sleep)" \
+    "$(command -v sleep)" > $root/bin/sleep
 }
 
 test_missing_disk_shows_the_screen() {

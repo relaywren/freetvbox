@@ -45,7 +45,7 @@ env_copies=${UNINSTALL_ENV_COPIES:-/dev/mmcblk0p1 /dev/mmcblk0p2}
 splash_target=${UNINSTALL_SPLASH_TARGET:-/dev/mmcblk0p3}
 splash_source=${UNINSTALL_SPLASH_SOURCE:-/dev/mmcblk0p4}
 hook_path=/root/freetvbox/hook.so
-disk_device=${UNINSTALL_DISK_DEVICE:-/dev/sda1}
+disk_devices="/dev/sda1 /dev/sda"
 steps="check fetch keep delete trim splash boot-settings hook restart"
 eMMC_keep="hook.so boot.sh boot.sh.good uninstall.sh uninstall uninstall-screen memconfig.original
   root.hash udhcpc.script mode boot.log boot.previous.log"
@@ -607,8 +607,8 @@ storage_writable() {
 }
 
 disk_mounted() {
-  awk -v d="$disk" -v dev="$disk_device" '$2 == d && $1 == dev { found = 1 } END { exit !found }' \
-    $mounts
+  awk -v d="$disk" -v devices=" $disk_devices " \
+    '$2 == d && index(devices, " " $1 " ") { found = 1 } END { exit !found }' $mounts
 }
 
 disk_ready() {

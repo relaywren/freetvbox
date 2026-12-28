@@ -133,7 +133,9 @@ The Freetvbox installer can set up an empty drive. This feature is currently unt
 
 On [the command line](/install#run-commands-later), run `freetvbox install <box-address>` and type `set up` when it asks.
 
-The installer never erases a drive with something on it. If you see "The hard drive in this box isn't empty" and you want to use that drive, erase it on a computer first. But if it's an old drive that may still have recordings on it, look at it on a computer before you decide, because the installer only reads parts of it.
+The installer never erases a drive with something on it. If you see "The hard drive in this box isn't empty" and you want to use that drive, wipe all of it on a computer first. A quick format or deleted partitions leave old data behind, so they aren't enough. On Windows, use `clean all` in `diskpart`. On a Mac, use `diskutil zeroDisk`. Both erase the disk you pick for good, so check its name and size first. A 1&nbsp;TB drive takes a few hours. But if it's an old drive that may still have recordings on it, look at it on a computer before you decide, because the installer only reads parts of it.
+
+If you see that message with the drive that came with the box, don't wipe it. [Tell me](https://github.com/furey/freetvbox/discussions) instead.
 
 If the set-up stops or the power goes out, switch the box off and on at the wall, put it in Service Mode and start again.
 

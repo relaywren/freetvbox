@@ -157,6 +157,9 @@ const SAFE_AREA = {top: '62px', bottom: '34px', left: '0px', right: '0px'}
 const fillSafeArea = (css) => css.replace(/env\(safe-area-inset-(top|bottom|left|right)\)/g,
   (_, side) => SAFE_AREA[side])
 
+const escapeHtml = (text) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+  .replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
 const serve = (unpaired) => http.createServer(async (request, response) => {
   const url = new URL(request.url, 'http://x')
   if (url.pathname.startsWith('/api/v1/')) {
@@ -169,7 +172,7 @@ const serve = (unpaired) => http.createServer(async (request, response) => {
   if (url.pathname === '/frame') {
     response.writeHead(200, {'Content-Type': 'text/html'})
     return response.end(`<!doctype html><body style="margin:0;background:#0b0f16">` +
-      `<iframe src="/${decodeURIComponent(url.search.slice(1))}" style="width:402px;height:874px;border:0;` +
+      `<iframe src="/${escapeHtml(decodeURIComponent(url.search.slice(1)))}" style="width:402px;height:874px;border:0;` +
       `display:block"></iframe>`)
   }
   const file = url.pathname === '/' ? '/index.html' : url.pathname

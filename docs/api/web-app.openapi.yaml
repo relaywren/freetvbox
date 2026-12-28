@@ -1375,12 +1375,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [playlist, live_channel, live_in_app]
+                required: [playlist, live_channel, live_in_app, app_channels]
                 properties:
                   playlist: {type: string, description: 'Absolute link to `/media/playlist.m3u` with `?key=`.'}
                   live_channel: {type: string, description: Name of the channel that another screen watches live. Empty when no other screen watches live TV.}
-                  live_in_app: {type: boolean, description: True when Plex or Jellyfin plays that channel through the shared tuner.}
-              example: {playlist: 'http://<box-ip>/media/playlist.m3u?key=0123456789abcdef0123456789abcdef', live_channel: 9HD Sydney, live_in_app: false}
+                  live_in_app: {type: boolean, description: True when Plex or Jellyfin plays that channel through a shared tuner.}
+                  app_channels: {type: array, items: {type: string}, description: Names of the channels that Plex and Jellyfin play now.}
+              example: {playlist: 'http://<box-ip>/media/playlist.m3u?key=0123456789abcdef0123456789abcdef', live_channel: 9HD Sydney, live_in_app: false, app_channels: []}
         '401':
           $ref: '#/components/responses/Unauthorised'
         '503':
@@ -1501,7 +1502,7 @@ paths:
       tags: [Media]
       operationId: getTunerDevice
       summary: Describe the box to a media server
-      description: Answers only while `share_tuners` is on, and only to devices on the home network. No login. Plex and Jellyfin read it when a person types the address of the box.
+      description: Answers only while `share_tuners` is on, and only to devices on the home network. No login. Plex and Jellyfin read it when a person types the address of the box. `TunerCount` is the `share_tuner_count` setting.
       security: []
       responses:
         '200':
@@ -1656,7 +1657,7 @@ paths:
       tags: [Media]
       operationId: getTunerStream
       summary: Stream a channel to a media server
-      description: Answers only while `share_tuners` is on, and only to devices on the home network. No login. One stream at a time. It never stops a stream that a paired device started; a paired device, the TV or a recording can stop it. The box checks parental controls and the setting again every 10 seconds.
+      description: Answers only while `share_tuners` is on, and only to devices on the home network. No login. The `share_tuner_count` setting is the number of streams at the same time. A stream that a paired device started counts too. It never stops a stream that a paired device started; a paired device, the TV or a recording can stop it. The box checks parental controls and the settings again every 10 seconds. A lower count stops the newest streams.
       security: []
       parameters:
         - $ref: '#/components/parameters/Uuid'
@@ -1679,7 +1680,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Another stream plays, no tuner is free, or the box did not answer.
+          description: Every shared tuner is in use, no tuner is free, or the box did not answer.
           content:
             application/json:
               schema:
@@ -2413,7 +2414,7 @@ paths:
       description: |
         Changes one or more settings. The body holds any of the writable names in `GET` (every name not in `read_only`). The box checks every value against the choices the TV offers and changes nothing when one is wrong. It then makes each change on the TV screen thread, the same way as the Settings screen, so the TV shows the new value at once. The reply is the full settings object.
 
-        `developer_access`, `agent_access`, `agent_delete`, `away_from_home`, `dlna_sharing`, `app_login`, `resolution`, `picture_rate`, `wifi`, `bluetooth` and `remote_learning` answer `403`: change them on the TV.
+        `developer_access`, `agent_access`, `agent_delete`, `away_from_home`, `dlna_sharing`, `app_login`, `resolution`, `picture_rate`, `wifi`, `ip_address`, `bluetooth` and `remote_learning` answer `403`: change them on the TV.
 
         The call relays the body to freetvboxd `PATCH /settings` and passes the JSON and the status code through.
       requestBody:
@@ -4334,7 +4335,8 @@ components:
         keep_episodes: {type: integer, enum: [0, 3, 5, 10], description: '`0` keeps every episode.'}
         auto_delete_watched: {type: boolean, description: 'Deletes each recording 7 days after it was watched, whatever the free space. Off at first.'}
         keep_deleted_recordings: {type: boolean, description: 'On: Delete moves a recording to Deleted. Off: Delete removes the file. On at first.'}
-        share_tuners: {type: boolean, description: 'On: media servers such as Plex and Jellyfin on the home network list the TV channels and stream one at a time, with no login. Off at first. Not on a Settings page yet.'}
+        share_tuners: {type: boolean, description: 'On: media servers such as Plex and Jellyfin on the home network list the TV channels and stream them, with no login. Off at first.'}
+        share_tuner_count: {type: integer, enum: [1, 2, 3, 4], description: 'How many channels media servers can stream at the same time while `share_tuners` is on. `1` at first. The TV and recordings can stop these streams.'}
         live_pause_hours: {type: integer, enum: [1, 2, 4], description: 'How far back live TV can go. `2` at first. When there is room for less than 22 hours of HD, the box keeps 1 hour until there is space again. The choice stays.'}
         skip_back_seconds: {type: integer, enum: [10, 30, 120, 300], description: 'How far Left goes back in a recording, and in live TV that is behind. `10` at first.'}
         skip_forward_seconds: {type: integer, enum: [10, 30, 120, 300], description: 'How far Right goes forward in a recording, and in live TV that is behind. `30` at first.'}
@@ -4398,7 +4400,7 @@ components:
         read_only:
           type: array
           items: {type: string}
-          description: The names that only the TV changes. A `PATCH` with one of them, or with `wifi`, `bluetooth` or `remote_learning`, gets `403`.
+          description: The names that only the TV changes. A `PATCH` with one of them, or with `wifi`, `ip_address`, `bluetooth` or `remote_learning`, gets `403`.
       example:
         clock: 12
         menu_title: freetvbox

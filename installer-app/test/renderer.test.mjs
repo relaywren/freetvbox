@@ -48,6 +48,7 @@ const HEADINGS = {
   'done-setup': 'Freetvbox is ready',
   'done-weak': 'Freetvbox is ready',
   installed: 'Update to 1.0.0',
+  'installed-silent': 'Choose Update to 1.0.0 to fix it.',
   'installed-same': 'Repair',
   'installed-nothing-left': 'Repair',
   'installed-new-computer': 'Look for recordings and settings that are still on the hard drive.',
@@ -113,12 +114,22 @@ Object.assign(HEADINGS, {
   'empty-drive': 'Set up the empty hard drive',
   'empty-drive-big': 'This drive is bigger than 1 TB.',
   'empty-drive-unfinished': 'Finish setting up the hard drive',
-  'drive-not-empty': 'The hard drive in this box isn&#39;t empty.',
+  'drive-not-empty': 'The hard drive in this box isn&#39;t empty, and the installer can&#39;t use it as it is.',
   'drive-progress': 'Setting up the hard drive',
   'drive-failed': 'The set-up stopped',
   'drive-ready': 'The hard drive is ready.',
   'find-searching': 'Type the IP address shown on the TV',
   'find-nothing': 'Settings › Privacy &amp; Security › Local Network.',
+  'hidden-question': 'Let the installer find the box',
+  'hidden-looking': 'Looking for the box…',
+  'hidden-no-reply': 'its address didn&#39;t show up.',
+  'hidden-not-here': 'no sign of the box on this network.',
+  'hidden-in-use': 'Another device on your network uses 10.0.0.88.',
+  'hidden-vpn': 'A VPN on this computer is in the way.',
+  'hidden-wide': 'The installer can&#39;t search this network',
+  'hidden-own-address': 'The installer needs that address to find the box.',
+  'hidden-cancelled': 'Click Find it for me to try again.',
+  'hidden-two-boxes': 'MAC ends in 00:3C:4D',
   'reach-another': 'Type the IP address shown on the TV',
   'reach-nearby': 'Your box is on this network.',
   'reach-leftover': 'choose Restart in Windows, not Shut down.',
@@ -134,6 +145,9 @@ Object.assign(HEADINGS, {
   'reach-not-here': 'The box isn&#39;t on this network.',
   'reach-no-lease': 'Your router didn&#39;t give the box an address.',
   'reach-overlaps': 'This computer can&#39;t use 10.204.236.90.',
+  'reach-own-address': 'This computer already has the address 10.0.0.77.',
+  'reach-other-card': 'Another network on this computer uses the same addresses as the box.',
+  'reach-address-taken': 'This computer already has an address in the range of the box.',
   'reach-refused': 'The network change wasn&#39;t allowed.'
 })
 
@@ -488,11 +502,27 @@ test('while the app works, every older hint on Find the box is hidden', () => {
     const {view} = renderParts(fixtures[name])
     assert.match(view, /class="hint placeholder" aria-hidden="true">/, name)
     assert.match(view, /class="panel where is-busy"/, name)
-    assert.match(view, /class="no-box-help placeholder" aria-hidden="true">/, name)
+    assert.doesNotMatch(view, /class="no-box-help/, name)
     assert.doesNotMatch(view, /Your box is on this network/, name)
   }
   assert.match(renderParts(fixtures['find-checking']).view, /data-action="show-address" disabled>/)
   assert.doesNotMatch(renderParts(fixtures['reach-no-reply']).view, /is-busy|placeholder"/)
+})
+
+test('the way to find a box with a black TV is beside each address field, and not for a box with Freetvbox', () => {
+  const offers = (state) => /data-action="find-hidden">Find it for me</.test(renderParts(state).view)
+  for (const name of ['find-nothing', 'reach-nearby', 'reach-another', 'no-box', 'reach-no-reply',
+    'hidden-no-reply', 'hidden-cancelled']) assert.equal(offers(fixtures[name]), true, name)
+  assert.equal(offers(fixtures['find-the-box']), false)
+  assert.equal(offers(fixtures['find-none']), false)
+  assert.doesNotMatch(renderParts(fixtures['reach-nearby']).view, /put the box in Service Mode first/)
+})
+
+test('a failed search or connect has two actions for a bug report, and a cancel has none', () => {
+  const buttons = (name) => renderParts(fixtures[name]).view
+    .match(/data-action="copy-details">Copy the details for a bug report<|data-action="post-on-github">Post it on\s+GitHub</g)?.length ?? 0
+  for (const name of ['hidden-no-reply', 'hidden-vpn', 'reach-no-reply']) assert.equal(buttons(name), 2, name)
+  for (const name of ['hidden-cancelled', 'reach-cancelled', 'find-nothing']) assert.equal(buttons(name), 0, name)
 })
 
 test('a box near by is never called No box found', () => {
@@ -640,7 +670,7 @@ test('Update and Repair buttons are never held back by the ownership box', () =>
 
 test('a box with a problem drive is not ready, and only Search again goes on', () => {
   const {view, actions} = renderParts(fixtures['drive-not-empty'])
-  assert.match(view, /is-problem">Hard drive isn’t empty</)
+  assert.match(view, /is-problem">Can’t use this hard drive</)
   assert.doesNotMatch(view, /Ready to install/)
   assert.match(actions, /data-action="continue" disabled/)
   assert.doesNotMatch(actions, /data-action="search" disabled/)
@@ -719,7 +749,9 @@ const controlsOf = (name) => Object.fromEntries([...fullHtml(renderParts(fixture
 
 test('while the app connects, only Cancel works', () => {
   assert.deepEqual(controlsOf('reach-connecting'), {address: false, 'Connecting…': false,
-    'cancel-connect': true, 'back-to-ready': false})
+    'cancel-connect': true, 'find-hidden': false, 'back-to-ready': false})
+  assert.deepEqual(controlsOf('hidden-looking'), {address: false, Connect: false,
+    'cancel-connect': true, 'find-hidden': false, 'back-to-ready': false})
   assert.equal(controlsOf('reach-cancelling')['cancel-connect'], false)
   assert.match(renderParts(fixtures['reach-connecting']).view, /value="10\.204\.236\.90"\s+aria-label="IP address from the TV" disabled/)
 })

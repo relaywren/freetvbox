@@ -4,6 +4,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "cjson/cJSON.h"
+#include "fixed_address.h"
 #include "network.h"
 
 #define CHECK_SECONDS 3
@@ -49,6 +50,7 @@ void network_describe_json(char *out, size_t size) {
   cJSON_AddNumberToObject(root, "rssi_dbm", network.rssi_dbm);
   cJSON_AddNumberToObject(root, "bars", network.bars);
   cJSON_AddStringToObject(root, "address", network.address);
+  fixed_address_add_json(root);
   char *text = cJSON_PrintUnformatted(root);
   snprintf(out, size, "%s\n", text ? text : "{}");
   free(text);

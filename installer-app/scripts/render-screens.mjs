@@ -32,7 +32,9 @@ const SCREENS = ['start', 'before-you-start', 'before-you-start-ticked',
   'uninstalled', 'uninstalled-deleted', 'uninstalled-windows', 'uninstalled-files-stay', 'uninstalled-unseen', 'uninstalled-login-left',
   'no-reply', 'no-reply-paired', 'no-reply-stopped', 'no-reply-checking', 'reach-nearby', 'reach-leftover', 'reach-question', 'reach-question-windows',
   'reach-connecting', 'reach-cancelling', 'reach-stopped', 'find-checking', 'installed-reading', 'reach-cancelled', 'reach-no-reply', 'reach-not-here',
-  'reach-no-lease', 'reach-overlaps', 'reach-refused']
+  'reach-no-lease', 'reach-overlaps', 'reach-refused', 'hidden-question', 'hidden-looking',
+  'hidden-no-reply', 'hidden-not-here', 'hidden-in-use', 'hidden-vpn', 'hidden-wide', 'hidden-cancelled',
+  'hidden-two-boxes']
 
 const PAGES = [
   ...SCREENS.map((screen, index) => ({name: `${index + 1}-${screen}`,

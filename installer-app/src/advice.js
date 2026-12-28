@@ -85,6 +85,7 @@ const RULES = [
     'The uninstall has started. Switch the box off and on at the wall to let it finish.'],
   [/If the box shows the factory test screen, run "freetvbox install" to reinstall\./,
     'If the TV shows the factory test screen, choose the box again and click Install.'],
+  [/run "freetvbox doctor <address>" and add its output to a bug report\./, BUG_REPORT],
   [/, then run install again\./g, '. Then click Try again.'],
   [/Run install again\./g, 'Click Try again.']
 ]

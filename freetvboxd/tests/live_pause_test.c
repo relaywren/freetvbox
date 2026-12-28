@@ -456,9 +456,9 @@ static void test_a_lookup_ends_for_a_newer_wish(void) {
 }
 
 int freetvboxd_live_claim(uint32_t frequency_hz, uint32_t **module) {
-  static word band[MODULE_PARSER_BAND + 1];
+  static word settings[32];
   (void)frequency_hz;
-  *module = band;
+  *module = settings;
   box.claims++;
   box.tuner_held = 1;
   if (box.stop_in_claim) requested++;

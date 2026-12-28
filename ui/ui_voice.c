@@ -69,6 +69,7 @@ static const struct place_name place_names[UI_PLACE_COUNT] = {
   [UI_PLACE_HELP] = {"Help", ""},
   [UI_PLACE_NETWORK] = {"Network", "Settings"},
   [UI_PLACE_WIFI] = {"Wi-Fi", "Settings › Network"},
+  [UI_PLACE_IP_ADDRESS] = {"IP address", "Settings › Network"},
   [UI_PLACE_NETWORK_SYMBOL] = {"Always show network symbol", "Settings › Network"},
   [UI_PLACE_POWER_AND_REMOTE] = {"Power and remote", "Settings"},
   [UI_PLACE_POWER] = {"Power", "Settings › Power and remote"},

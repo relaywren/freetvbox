@@ -36,10 +36,10 @@ static void pull_out(const char *device) {
   if (rmdir(path)) expect(0, device);
 }
 
-static void write_mounts(const char *sticks) {
+static void write_mounts(const char *box_disk, const char *sticks) {
   FILE *file = fopen(mounts_file, "w");
   fprintf(file, "rootfs / rootfs rw 0 0\ntmpfs /tmp tmpfs rw 0 0\n"
-    "/dev/mmcblk0p11 /root ext4 rw 0 0\n/dev/sda1 /tmp/sda1 xfs rw 0 0\n%s", sticks);
+    "/dev/mmcblk0p11 /root ext4 rw 0 0\n%s /tmp/sda1 xfs rw 0 0\n%s", box_disk, sticks);
   fclose(file);
 }
 
@@ -53,7 +53,7 @@ static void write_stick_mounts(void) {
     "/dev/sdc %s/mnt/usb2 fuseblk rw 0 0\n"
     "/dev/sdd1 %s/tmp/sdd1 vfat rw 0 0\n"
     "/dev/sdaa1 %s/mnt/usb3 vfat rw 0 0\n", root, root, root, root, root, root, root);
-  write_mounts(text);
+  write_mounts("/dev/sda1", text);
 }
 
 static struct usb_mount_sources test_sources(void) {
@@ -104,6 +104,25 @@ static void test_pulled_out(void) {
     strstr(folders[0], "/tmp/sdd1/Games"), "a stick that is out goes, even if it stays mounted");
 }
 
+static void test_whole_box_disk(void) {
+  const struct usb_mount_sources sources = test_sources();
+  char stick[PATH_TEXT * 2];
+  snprintf(stick, sizeof stick, "/dev/sda %s/mnt/usb9 xfs rw 0 0\n/dev/sdc %s/mnt/usb2 vfat rw 0 0\n",
+    root, root);
+  write_mounts("/dev/sda", stick);
+  pull_out("sda1");
+  pull_out("sda2");
+  plug_in("sda");
+  struct usb_mount found[4];
+  expect(usb_mounts_read(&sources, found, 4) == 1 && !strcmp(found[0].device, "sdc"),
+    "a box disk with no partition table is never a stick");
+  char devices[8][USB_MOUNT_DEVICE_LIMIT];
+  const int count = usb_mounts_unmounted(&sources, devices, 8);
+  int box_disk_listed = 0;
+  for (int i = 0; i < count; i++) box_disk_listed |= !strcmp(devices[i], "sda");
+  expect(count > 0 && !box_disk_listed, "a box disk with no partition table is not offered as a stick");
+}
+
 static void test_no_data_disk(void) {
   FILE *file = fopen(mounts_file, "w");
   fprintf(file, "/dev/sdd1 %s/tmp/sdd1 vfat rw 0 0\n", root);
@@ -122,6 +141,7 @@ int main(void) {
   test_sticks();
   test_folders();
   test_pulled_out();
+  test_whole_box_disk();
   test_no_data_disk();
   char command[PATH_TEXT];
   snprintf(command, sizeof command, "rm -rf %s", root);

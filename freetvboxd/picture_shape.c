@@ -2,12 +2,11 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "maker_library.h"
 #include "picture_shape.h"
 #include "settings.h"
 
 typedef uint32_t word;
-
-extern char gSettopParams[];
 
 void NEXUS_VideoWindow_GetSettings(void *window, void *settings);
 int NEXUS_VideoWindow_SetSettings(void *window, const void *settings);
@@ -15,15 +14,13 @@ void NEXUS_VideoWindow_GetAfdSettings(void *window, void *settings);
 int NEXUS_VideoWindow_SetAfdSettings(void *window, const void *settings);
 void NEXUS_Display_GetSettings(void *display, void *settings);
 
-#define SETTOP_HD_DISPLAY 0xe4
-#define SETTOP_HD_WINDOW 0xec
 #define OPAQUE_BYTES 1024
 #define WINDOW_CONTENT_MODE 0x30
 #define DISPLAY_ASPECT 0x10
 #define AFD_MODE 0
 #define AFD_CLIP 1
 #define AFD_VALUE 2
-#define AFD_WORDS 3
+#define AFD_WORDS 256
 
 static pthread_mutex_t window_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t published_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -36,7 +33,6 @@ static int apply_content_mode(void *window, word wanted);
 static int apply_afd_mode(void *window, word wanted);
 static void publish(const struct picture_facts *facts, struct picture_shape shape);
 static const char *shape_from(const struct picture_facts *facts);
-static void *settop_handle(int offset);
 static word read_word(const uint8_t *bytes, int offset);
 
 void picture_shape_follow(const struct picture_facts *facts) {
@@ -80,8 +76,8 @@ void picture_shape_describe_json(char *out, size_t size) {
   _Alignas(8) uint8_t window_settings[OPAQUE_BYTES] = {0};
   _Alignas(8) uint8_t display_settings[OPAQUE_BYTES] = {0};
   word afd[AFD_WORDS] = {0};
-  void *window = settop_handle(SETTOP_HD_WINDOW);
-  void *display = settop_handle(SETTOP_HD_DISPLAY);
+  void *window = maker_handle(MAKER_WINDOW);
+  void *display = maker_handle(MAKER_DISPLAY);
   if (window) NEXUS_VideoWindow_GetSettings(window, window_settings);
   if (window) NEXUS_VideoWindow_GetAfdSettings(window, afd);
   if (display) NEXUS_Display_GetSettings(display, display_settings);
@@ -99,8 +95,8 @@ void picture_shape_describe_json(char *out, size_t size) {
 
 static void apply_shape(struct picture_shape wanted) {
   pthread_mutex_lock(&window_lock);
-  void *window = settop_handle(SETTOP_HD_WINDOW);
-  if (window) {
+  void *window = maker_handle(MAKER_WINDOW);
+  if (window && maker_can(MAKER_PICTURE_SHAPE)) {
     const int afd = apply_afd_mode(window, wanted.afd_mode);
     const int content = apply_content_mode(window, wanted.content_mode);
     if (afd || content) {
@@ -144,10 +140,6 @@ static const char *shape_from(const struct picture_facts *facts) {
   if (!facts->started) return "none";
   if (facts->shape_from_size) return "size";
   return picture_facts_have_shape(facts) ? "stream" : "none";
-}
-
-static void *settop_handle(int offset) {
-  return (void *)(uintptr_t)read_word((const uint8_t *)gSettopParams, offset);
 }
 
 static word read_word(const uint8_t *bytes, int offset) {

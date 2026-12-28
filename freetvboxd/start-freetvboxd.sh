@@ -1,6 +1,5 @@
 #!/bin/sh
 base=/tmp/sda1/freetvbox
-mount | grep -q /tmp/sda1 || { mkdir -p /tmp/sda1 && mount -t xfs /dev/sda1 /tmp/sda1; }
 if ls -l /proc/[0-9]*/exe 2>/dev/null | grep -q eWindow; then echo "STOP: eWindow running"; exit 1; fi
 box_hostname() {
   local mac=$(echo "${1:-$(cat /sys/class/net/eth0/address 2>/dev/null)}" | tr -d ':' |
@@ -13,13 +12,19 @@ box_hostname() {
 }
 ethernet_dhcp_pid=/tmp/freetvbox-udhcpc.pid
 ethernet_dhcp_log=/root/freetvbox/dhcp.log
+requested_address() {
+  sed -n "s/^$1=//p" "${FREETVBOX_FIXED_CONF:-/root/freetvbox/fixed-address.conf}" 2>/dev/null |
+    awk -F. 'NR == 1 { if (NF != 4) exit
+      for (i = 1; i <= 4; i++) if ($i !~ /^[0-9]+$/ || $i > 255) exit
+      print "-r " $0 }'
+}
 restart_ethernet_dhcp() {
   local pid=$(cat $ethernet_dhcp_pid 2>/dev/null)
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 0
   kill "$pid"
   for _ in 1 2 3; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
   udhcpc -i eth0 -b -t 5 -T 3 -A 30 -s /root/freetvbox/udhcpc.script -x "hostname:$1" \
-    -p $ethernet_dhcp_pid >> $ethernet_dhcp_log 2>&1 &
+    $(requested_address eth0) -p $ethernet_dhcp_pid >> $ethernet_dhcp_log 2>&1 &
   echo "ETHERNET_DHCP restarted as $1"
 }
 use_box_hostname() {

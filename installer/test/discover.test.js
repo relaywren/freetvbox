@@ -29,7 +29,11 @@ test('with no wide network the ARP table is not read', async () => {
   assert.equal(read, false)
 })
 
-test('an ARP table that cannot be read gives no extra addresses', async () => {
-  assert.deepEqual(await wideNeighbours({interfaces,
-    readArp: async () => { throw new Error('no arp') }}), [])
+test('with no ARP table, a wide network is searched near the address of the computer', async () => {
+  const wide = {en0: [{family: 'IPv4', address: '10.1.7.20', netmask: '255.255.0.0', internal: false}]}
+  for (const readArp of [async () => '', async () => { throw new Error('no arp') }]) {
+    const hosts = await wideNeighbours({interfaces: wide, readArp})
+    assert.equal(hosts.length, 253)
+    assert.ok(hosts.includes('10.1.7.57') && !hosts.includes('10.1.7.20'))
+  }
 })

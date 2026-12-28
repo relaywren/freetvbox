@@ -24,6 +24,8 @@ static int fake_execv(const char *path, char *const arguments[]);
 static int watched_bond_write(const char *path, const struct bt_bond *bond);
 #define bt_bond_write watched_bond_write
 #include "../bt_service.c"
+
+int bsa_sizes_fit(enum bsa_part part) { return part >= BSA_PART_CORE; }
 #undef bt_bond_write
 #undef execv
 #include "fake_bsa.h"

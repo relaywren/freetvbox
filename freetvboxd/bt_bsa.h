@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define BSA_REQUEST_ROOM 256
+
 #define BSA_OK 0
 #define BSA_ADDRESS_BYTES 6
 #define BSA_NAME_BYTES 249
@@ -76,12 +78,14 @@ struct bsa_uuid {
 struct bsa_mgt_open {
   char uipc_path[100];
   bsa_event_fn *callback;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_sec_set_security {
   uint8_t io_cap;
   bsa_event_fn *callback;
   uint8_t ssp_debug;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_sec_auth_cmpl {
@@ -154,6 +158,7 @@ struct bsa_sec_cfm_reply {
   uint8_t bd_addr[BSA_ADDRESS_BYTES];
   uint8_t accept;
   uint8_t is_ble;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_sec_pin_code_reply {
@@ -163,12 +168,14 @@ struct bsa_sec_pin_code_reply {
   uint32_t ble_passkey;
   uint8_t is_ble;
   uint8_t ble_accept;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_sec_auth_reply {
   uint8_t bd_addr[BSA_ADDRESS_BYTES];
   uint8_t trusted_service;
   uint8_t auth;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_sec_add_dev {
@@ -191,10 +198,12 @@ struct bsa_sec_add_dev {
   uint32_t le_lcsrk_key[6];
   uint8_t le_pid_key[23];
   uint16_t le_lenc_key[10];
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_sec_remove_dev {
   uint8_t bd_addr[BSA_ADDRESS_BYTES];
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_dm_set_config {
@@ -205,6 +214,7 @@ struct bsa_dm_set_config {
   uint8_t skipped[499];
   uint8_t ble_bg_conn_type;
   uint8_t rest[213];
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_disc_start {
@@ -220,6 +230,7 @@ struct bsa_disc_start {
   uint8_t skip_name_request;
   uint8_t update;
   int8_t inq_tx_power;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_disc_new {
@@ -237,12 +248,14 @@ struct bsa_disc_new {
 
 struct bsa_dummy {
   int dummy;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_hh_enable {
   uint8_t sec_mask;
   bsa_event_fn *callback;
   uint8_t uipc_channel;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_hh_open {
@@ -250,6 +263,7 @@ struct bsa_hh_open {
   uint8_t mode;
   uint8_t sec_mask;
   uint8_t brcm_mask;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_hh_open_msg {
@@ -304,12 +318,14 @@ struct bsa_hh_send_data {
   uint8_t handle;
   uint8_t report_type;
   struct bsa_hh_data data;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_hh_set_report {
   uint8_t handle;
   uint8_t report_type;
   struct bsa_hh_report_data report;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_hh_set_report_msg {
@@ -344,21 +360,25 @@ struct bsa_hh_add_dev {
   uint8_t handle;
   uint8_t no_peer_info;
   uint8_t app_id;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_hh_remove_dev {
   uint8_t bd_addr[BSA_ADDRESS_BYTES];
   uint8_t disable_mip;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_hh_handle {
   uint8_t handle;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_ble_cl_register {
   struct bsa_uuid uuid;
   uint8_t client_if;
   bsa_event_fn *callback;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_ble_cl_cache_load {
@@ -369,6 +389,7 @@ struct bsa_ble_cl_cache_load {
   uint8_t bd_addr[BSA_ADDRESS_BYTES];
   uint8_t hole[2];
   uint8_t attr[280];
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_ble_cl_cache_save_msg {
@@ -391,6 +412,7 @@ struct bsa_ble_cl_connect {
   uint8_t client_if;
   uint8_t bd_addr[BSA_ADDRESS_BYTES];
   uint8_t is_direct;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_gatt_id {
@@ -415,6 +437,7 @@ struct bsa_ble_cl_read {
   struct bsa_gatt_id descr_id;
   uint8_t auth_req;
   uint8_t descr;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_ble_cl_open_msg {
@@ -444,6 +467,7 @@ struct bsa_ble_cl_close_msg {
 
 struct bsa_ble_cl_close {
   uint16_t conn_id;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_av_codec_info {
@@ -457,6 +481,7 @@ struct bsa_av_enable {
   struct bsa_av_codec_info aptx_caps;
   struct bsa_av_codec_info sec_caps;
   bsa_event_fn *callback;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_av_register {
@@ -465,6 +490,7 @@ struct bsa_av_register {
   uint8_t handle;
   uint8_t uipc_channel;
   char service_name[128];
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_av_open {
@@ -472,6 +498,7 @@ struct bsa_av_open {
   uint8_t handle;
   uint8_t use_rc;
   uint8_t sec_mask;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_av_pcm_feeding {
@@ -495,15 +522,18 @@ struct bsa_av_start {
   uint16_t cp_id;
   uint8_t scmst_flag;
   uint8_t uipc_channel;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_av_stop {
   uint8_t pause;
   uint8_t uipc_channel;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_av_close {
   uint8_t handle;
+  uint8_t room[BSA_REQUEST_ROOM];
 };
 
 struct bsa_av_open_msg {
@@ -566,14 +596,17 @@ union bsa_ble_msg {
 #define BSA_BOX_LAYOUT (sizeof(void *) == 4)
 #define BSA_CHECK_SIZE(type, bytes) \
   _Static_assert(!BSA_BOX_LAYOUT || sizeof(type) == (bytes), #type " size")
+#define BSA_CHECK_REQUEST(type, bytes) \
+  _Static_assert(!BSA_BOX_LAYOUT || (offsetof(type, room) <= (bytes) && \
+    offsetof(type, room) + 4 > (bytes)), #type " size")
 #define BSA_CHECK_AT(type, field, at) \
   _Static_assert(!BSA_BOX_LAYOUT || offsetof(type, field) == (at), #type "." #field " offset")
 
 BSA_CHECK_SIZE(struct bsa_uuid, 20);
 BSA_CHECK_AT(struct bsa_uuid, uu, 4);
-BSA_CHECK_SIZE(struct bsa_mgt_open, 104);
+BSA_CHECK_REQUEST(struct bsa_mgt_open, 104);
 BSA_CHECK_AT(struct bsa_mgt_open, callback, 100);
-BSA_CHECK_SIZE(struct bsa_sec_set_security, 12);
+BSA_CHECK_REQUEST(struct bsa_sec_set_security, 12);
 BSA_CHECK_AT(struct bsa_sec_set_security, callback, 4);
 BSA_CHECK_AT(struct bsa_sec_set_security, ssp_debug, 8);
 BSA_CHECK_SIZE(struct bsa_sec_auth_cmpl, 275);
@@ -591,9 +624,9 @@ BSA_CHECK_AT(struct bsa_sec_link_up, link_type, 9);
 BSA_CHECK_SIZE(struct bsa_sec_link_down, 8);
 BSA_CHECK_AT(struct bsa_sec_link_down, status, 6);
 BSA_CHECK_SIZE(union bsa_sec_msg, 276);
-BSA_CHECK_SIZE(struct bsa_sec_cfm_reply, 8);
+BSA_CHECK_REQUEST(struct bsa_sec_cfm_reply, 8);
 BSA_CHECK_AT(struct bsa_sec_cfm_reply, is_ble, 7);
-BSA_CHECK_SIZE(struct bsa_sec_add_dev, 416);
+BSA_CHECK_REQUEST(struct bsa_sec_add_dev, 416);
 BSA_CHECK_AT(struct bsa_sec_add_dev, link_key_present, 25);
 BSA_CHECK_AT(struct bsa_sec_add_dev, trusted_services, 28);
 BSA_CHECK_AT(struct bsa_sec_add_dev, is_trusted, 32);
@@ -609,32 +642,32 @@ BSA_CHECK_AT(struct bsa_sec_add_dev, le_pcsrk_key, 324);
 BSA_CHECK_AT(struct bsa_sec_add_dev, le_lcsrk_key, 348);
 BSA_CHECK_AT(struct bsa_sec_add_dev, le_pid_key, 372);
 BSA_CHECK_AT(struct bsa_sec_add_dev, le_lenc_key, 396);
-BSA_CHECK_SIZE(struct bsa_sec_remove_dev, 6);
+BSA_CHECK_REQUEST(struct bsa_sec_remove_dev, 6);
 BSA_CHECK_SIZE(struct bsa_sec_pin_req, 258);
 BSA_CHECK_AT(struct bsa_sec_pin_req, class_of_device, 255);
 BSA_CHECK_SIZE(struct bsa_sec_authorize, 256);
 BSA_CHECK_AT(struct bsa_sec_authorize, service, 255);
-BSA_CHECK_SIZE(struct bsa_sec_pin_code_reply, 32);
+BSA_CHECK_REQUEST(struct bsa_sec_pin_code_reply, 32);
 BSA_CHECK_AT(struct bsa_sec_pin_code_reply, pin_len, 22);
 BSA_CHECK_AT(struct bsa_sec_pin_code_reply, ble_passkey, 24);
 BSA_CHECK_AT(struct bsa_sec_pin_code_reply, is_ble, 28);
 BSA_CHECK_AT(struct bsa_sec_pin_code_reply, ble_accept, 29);
-BSA_CHECK_SIZE(struct bsa_sec_auth_reply, 8);
+BSA_CHECK_REQUEST(struct bsa_sec_auth_reply, 8);
 BSA_CHECK_AT(struct bsa_sec_auth_reply, auth, 7);
 BSA_CHECK_SIZE(struct bsa_hh_report_data, 642);
 BSA_CHECK_SIZE(struct bsa_hh_data, 802);
-BSA_CHECK_SIZE(struct bsa_hh_send_data, 804);
+BSA_CHECK_REQUEST(struct bsa_hh_send_data, 804);
 BSA_CHECK_AT(struct bsa_hh_send_data, data, 2);
-BSA_CHECK_SIZE(struct bsa_hh_set_report, 644);
+BSA_CHECK_REQUEST(struct bsa_hh_set_report, 644);
 BSA_CHECK_AT(struct bsa_hh_set_report, report, 2);
 BSA_CHECK_SIZE(struct bsa_hh_set_report_msg, 4);
 BSA_CHECK_SIZE(struct bsa_hh_get_report_msg, 646);
 BSA_CHECK_AT(struct bsa_hh_get_report_msg, report, 4);
-BSA_CHECK_SIZE(struct bsa_dm_set_config, 720);
+BSA_CHECK_REQUEST(struct bsa_dm_set_config, 720);
 BSA_CHECK_AT(struct bsa_dm_set_config, enable, 4);
 BSA_CHECK_AT(struct bsa_dm_set_config, connectable, 6);
 BSA_CHECK_AT(struct bsa_dm_set_config, ble_bg_conn_type, 506);
-BSA_CHECK_SIZE(struct bsa_disc_start, 32);
+BSA_CHECK_REQUEST(struct bsa_disc_start, 32);
 BSA_CHECK_AT(struct bsa_disc_start, services, 20);
 BSA_CHECK_AT(struct bsa_disc_start, mode, 24);
 BSA_CHECK_AT(struct bsa_disc_start, skip_name_request, 27);
@@ -645,11 +678,11 @@ BSA_CHECK_AT(struct bsa_disc_new, rssi, 260);
 BSA_CHECK_AT(struct bsa_disc_new, eir_data, 278);
 BSA_CHECK_AT(struct bsa_disc_new, ble_addr_type, 519);
 BSA_CHECK_AT(struct bsa_disc_new, device_type, 520);
-BSA_CHECK_SIZE(struct bsa_dummy, 4);
-BSA_CHECK_SIZE(struct bsa_hh_enable, 12);
+BSA_CHECK_REQUEST(struct bsa_dummy, 4);
+BSA_CHECK_REQUEST(struct bsa_hh_enable, 12);
 BSA_CHECK_AT(struct bsa_hh_enable, callback, 4);
 BSA_CHECK_AT(struct bsa_hh_enable, uipc_channel, 8);
-BSA_CHECK_SIZE(struct bsa_hh_open, 9);
+BSA_CHECK_REQUEST(struct bsa_hh_open, 9);
 BSA_CHECK_SIZE(struct bsa_hh_open_msg, 26);
 BSA_CHECK_AT(struct bsa_hh_open_msg, handle, 8);
 BSA_CHECK_AT(struct bsa_hh_open_msg, sub_class, 20);
@@ -662,7 +695,7 @@ BSA_CHECK_SIZE(struct bsa_hh_dscpinfo_msg, 818);
 BSA_CHECK_AT(struct bsa_hh_dscpinfo_msg, peerinfo, 4);
 BSA_CHECK_AT(struct bsa_hh_dscpinfo_msg, dscpdata, 16);
 BSA_CHECK_SIZE(union bsa_hh_msg, 818);
-BSA_CHECK_SIZE(struct bsa_hh_add_dev, 838);
+BSA_CHECK_REQUEST(struct bsa_hh_add_dev, 838);
 BSA_CHECK_AT(struct bsa_hh_add_dev, attr_mask, 6);
 BSA_CHECK_AT(struct bsa_hh_add_dev, sub_class, 8);
 BSA_CHECK_AT(struct bsa_hh_add_dev, peerinfo, 10);
@@ -671,12 +704,12 @@ BSA_CHECK_AT(struct bsa_hh_add_dev, dscp_data, 32);
 BSA_CHECK_AT(struct bsa_hh_add_dev, enable_mip, 834);
 BSA_CHECK_AT(struct bsa_hh_add_dev, handle, 835);
 BSA_CHECK_AT(struct bsa_hh_add_dev, app_id, 837);
-BSA_CHECK_SIZE(struct bsa_hh_remove_dev, 7);
-BSA_CHECK_SIZE(struct bsa_hh_handle, 1);
-BSA_CHECK_SIZE(struct bsa_ble_cl_register, 28);
+BSA_CHECK_REQUEST(struct bsa_hh_remove_dev, 7);
+BSA_CHECK_REQUEST(struct bsa_hh_handle, 1);
+BSA_CHECK_REQUEST(struct bsa_ble_cl_register, 28);
 BSA_CHECK_AT(struct bsa_ble_cl_register, client_if, 20);
 BSA_CHECK_AT(struct bsa_ble_cl_register, callback, 24);
-BSA_CHECK_SIZE(struct bsa_ble_cl_cache_load, 296);
+BSA_CHECK_REQUEST(struct bsa_ble_cl_cache_load, 296);
 BSA_CHECK_AT(struct bsa_ble_cl_cache_load, bd_addr, 8);
 BSA_CHECK_AT(struct bsa_ble_cl_cache_load, num_attr, 2);
 BSA_CHECK_AT(struct bsa_ble_cl_cache_load, conn_id, 6);
@@ -689,12 +722,12 @@ BSA_CHECK_AT(struct bsa_ble_cl_cache_save_msg, bd_addr, 8);
 BSA_CHECK_AT(struct bsa_ble_cl_cache_save_msg, attr, 16);
 BSA_CHECK_SIZE(struct bsa_ble_cl_cache_load_msg, 10);
 BSA_CHECK_AT(struct bsa_ble_cl_cache_load_msg, bd_addr, 4);
-BSA_CHECK_SIZE(struct bsa_ble_cl_connect, 8);
+BSA_CHECK_REQUEST(struct bsa_ble_cl_connect, 8);
 BSA_CHECK_AT(struct bsa_ble_cl_connect, is_direct, 7);
 BSA_CHECK_SIZE(struct bsa_gatt_id, 24);
 BSA_CHECK_SIZE(struct bsa_gatt_srvc_id, 28);
 BSA_CHECK_SIZE(struct bsa_gatt_char_id, 52);
-BSA_CHECK_SIZE(struct bsa_ble_cl_read, 136);
+BSA_CHECK_REQUEST(struct bsa_ble_cl_read, 136);
 BSA_CHECK_AT(struct bsa_ble_cl_read, char_id, 4);
 BSA_CHECK_AT(struct bsa_ble_cl_read, descr_char_id, 56);
 BSA_CHECK_AT(struct bsa_ble_cl_read, descr_id, 108);
@@ -710,23 +743,23 @@ BSA_CHECK_SIZE(struct bsa_ble_cl_close_msg, 14);
 BSA_CHECK_AT(struct bsa_ble_cl_close_msg, remote_bda, 5);
 BSA_CHECK_AT(struct bsa_ble_cl_close_msg, reason, 12);
 BSA_CHECK_SIZE(union bsa_ble_msg, 688);
-BSA_CHECK_SIZE(struct bsa_av_enable, 32);
+BSA_CHECK_REQUEST(struct bsa_av_enable, 32);
 BSA_CHECK_AT(struct bsa_av_enable, features, 2);
 BSA_CHECK_AT(struct bsa_av_enable, aptx_caps, 4);
 BSA_CHECK_AT(struct bsa_av_enable, sec_caps, 15);
 BSA_CHECK_AT(struct bsa_av_enable, callback, 28);
-BSA_CHECK_SIZE(struct bsa_av_register, 132);
+BSA_CHECK_REQUEST(struct bsa_av_register, 132);
 BSA_CHECK_AT(struct bsa_av_register, uipc_channel, 3);
-BSA_CHECK_SIZE(struct bsa_av_open, 9);
+BSA_CHECK_REQUEST(struct bsa_av_open, 9);
 BSA_CHECK_SIZE(struct bsa_av_media_feeding, 16);
 BSA_CHECK_AT(struct bsa_av_media_feeding, cfg, 4);
-BSA_CHECK_SIZE(struct bsa_av_start, 28);
+BSA_CHECK_REQUEST(struct bsa_av_start, 28);
 BSA_CHECK_AT(struct bsa_av_start, feeding_mode, 16);
 BSA_CHECK_AT(struct bsa_av_start, latency, 20);
 BSA_CHECK_AT(struct bsa_av_start, cp_id, 24);
 BSA_CHECK_AT(struct bsa_av_start, uipc_channel, 27);
-BSA_CHECK_SIZE(struct bsa_av_stop, 2);
-BSA_CHECK_SIZE(struct bsa_av_close, 1);
+BSA_CHECK_REQUEST(struct bsa_av_stop, 2);
+BSA_CHECK_REQUEST(struct bsa_av_close, 1);
 BSA_CHECK_SIZE(struct bsa_av_open_msg, 14);
 BSA_CHECK_AT(struct bsa_av_open_msg, bd_addr, 4);
 BSA_CHECK_SIZE(struct bsa_av_start_msg, 24);

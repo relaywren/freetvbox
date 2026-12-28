@@ -1,13 +1,11 @@
-#define _GNU_SOURCE
-#include <dlfcn.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <time.h>
+#include "maker_library.h"
 #include "monotonic.h"
 #include "vsync.h"
 
-#define SETTOP_HD_DISPLAY_OFFSET 228
 #define STEADY_SINCE_US 100000
 #define PERIOD_50HZ_US 20000
 #define PERIOD_SLACK_US 500
@@ -30,11 +28,10 @@ static int64_t period_us;
 
 static void on_vsync(void *context, int param);
 static void note_period(uint64_t now_us);
-static void *hd_display(void);
 static struct timespec deadline_after(int timeout_ms);
 
 int vsync_start(void) {
-  void *display = hd_display();
+  void *display = maker_handle(MAKER_DISPLAY);
   if (!display) return 1;
   pthread_condattr_t attributes;
   pthread_condattr_init(&attributes);
@@ -104,11 +101,6 @@ static void note_period(uint64_t now_us) {
   if (interval_us <= 0 || interval_us >= STEADY_SINCE_US) return;
   if (!period_us) period_us = interval_us;
   period_us += (interval_us - period_us) / PERIOD_SMOOTHING;
-}
-
-static void *hd_display(void) {
-  const uint8_t *settop = dlsym(RTLD_DEFAULT, "gSettopParams");
-  return settop ? *(void *const *)(settop + SETTOP_HD_DISPLAY_OFFSET) : 0;
 }
 
 static struct timespec deadline_after(int timeout_ms) {

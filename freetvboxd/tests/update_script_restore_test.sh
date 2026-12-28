@@ -13,6 +13,9 @@ main() {
   test_empty_previous_copy_left_out
   test_hung_self_check_is_stopped
   test_hung_boot_step_is_stopped
+  test_failing_dhcp_script_gets_the_previous_copy
+  test_good_dhcp_script_left_alone
+  test_dhcp_script_with_no_previous_copy_left_alone
   [ $failures = 0 ] || { echo "update_script_restore_test: $failures failures"; exit 1; }
   echo "update_script_restore_test: all passed"
 }
@@ -24,6 +27,33 @@ test_same_answer_everywhere() {
     "answer: update.sh gives what boot.sh expects"
   expect "$(grep -c "UPDATE_SCRIPT_SELF_CHECK_ANSWER \"$update_self_check_answer\"" \
     $repo/freetvboxd/boot_files.h)" 1 "answer: freetvboxd expects the same"
+}
+
+test_failing_dhcp_script_gets_the_previous_copy() {
+  local broken
+  for broken in 'if then fi (' 'exit 1' ''; do
+    setup
+    printf '%s\n' "$broken" > $home/udhcpc.script
+    echo 'echo old' > $home/udhcpc.script.previous
+    restore_dhcp
+    expect "$(cat $home/udhcpc.script)" 'echo old' "dhcp script \"$broken\": previous copy put back"
+  done
+}
+
+test_good_dhcp_script_left_alone() {
+  setup
+  cp $repo/boot-hook/udhcpc.script $home/udhcpc.script
+  echo 'echo old' > $home/udhcpc.script.previous
+  restore_dhcp
+  expect "$(cmp -s $repo/boot-hook/udhcpc.script $home/udhcpc.script && echo same)" same \
+    "dhcp script: a good one stays"
+}
+
+test_dhcp_script_with_no_previous_copy_left_alone() {
+  setup
+  echo 'echo old' > $home/udhcpc.script
+  restore_dhcp
+  expect "$(cat $home/udhcpc.script)" 'echo old' "dhcp script: no previous copy, no change"
 }
 
 test_passing_script_left_alone() {
@@ -113,7 +143,8 @@ load() {
   update_check_seconds=1
   update_boot_seconds=1
   local name code
-  for name in restore_update_script update_script_ready update_script_whole within update_step; do
+  for name in restore_update_script update_script_ready update_script_whole within update_step \
+    restore_dhcp_script; do
     code=$(sed -n "/^$name() [{]/,/^[}]/p" $repo/boot-hook/boot.sh)
     eval "$code"
   done
@@ -122,6 +153,10 @@ load() {
 
 restore() {
   (load; restore_update_script) > $root/out 2>&1
+}
+
+restore_dhcp() {
+  (load; restore_dhcp_script) > $root/out 2>&1
 }
 
 expect() {

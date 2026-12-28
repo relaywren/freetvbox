@@ -94,7 +94,6 @@ static void push_signal(const struct remote_signal *signal);
 static int bluetooth_repeat(enum ui_key key, int released);
 static int raw_is_infrared(uint32_t raw);
 static int raw_is_fetch_extra(uint32_t raw);
-static int nec_frame_whole(uint32_t raw);
 static enum ui_key fetch_key_of(uint32_t code);
 static enum ui_key working_remote_key_of(uint32_t code);
 static int from_working_remote(uint32_t code);
@@ -133,10 +132,16 @@ void remote_hold_keys(int held) {
 }
 
 void remote_push_other_remote(uint32_t raw) {
-  if (!nec_frame_whole(raw)) return;
+  if (!remote_frame_whole(raw)) return;
   push_signal(&(struct remote_signal){
     .code = REMOTE_OTHER_TAG | (raw & NEC_IDENTITY_MASK), .infrared = 1,
   });
+}
+
+int remote_frame_whole(uint32_t raw) {
+  const uint32_t command = (raw >> NEC_COMMAND_SHIFT) & 0xffu;
+  const uint32_t inverse = raw >> NEC_INVERSE_SHIFT;
+  return (command ^ inverse) == 0xffu && (raw & RAW_REMOTE_FAMILY_MASK);
 }
 
 int remote_pop_code(uint32_t *code) {
@@ -388,12 +393,6 @@ static int raw_is_fetch_extra(uint32_t raw) {
   const uint32_t command = (raw >> NEC_COMMAND_SHIFT) & 0xffu;
   return raw_is_infrared(raw) && (raw & RAW_REMOTE_FAMILY_MASK) == FETCH_REMOTE_FAMILY &&
     (command == FETCH_EXTRA_PAIRING || command == FETCH_EXTRA_AFTER_OK);
-}
-
-static int nec_frame_whole(uint32_t raw) {
-  const uint32_t command = (raw >> NEC_COMMAND_SHIFT) & 0xffu;
-  const uint32_t inverse = raw >> NEC_INVERSE_SHIFT;
-  return (command ^ inverse) == 0xffu && (raw & RAW_REMOTE_FAMILY_MASK);
 }
 
 static enum ui_key fetch_key_of(uint32_t code) {

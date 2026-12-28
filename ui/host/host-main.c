@@ -659,7 +659,8 @@ static void capture_status_health(lv_display_t *display, const char *directory) 
   watched_elsewhere.tuners[1].frequency_hz = 191625000;
   ui_update(&watched_elsewhere);
   capture_status_detail(display, directory, 0, "11ba-status-signal-another-screen");
-  watched_elsewhere.outside_in_app = 1;
+  snprintf(watched_elsewhere.outside_app_stream, sizeof watched_elsewhere.outside_app_stream,
+    "ABC TV, SBS ONE, 7HD Sydney");
   ui_update(&watched_elsewhere);
   capture_status_detail(display, directory, 0, "11bb-status-signal-plex-or-jellyfin");
   show_network(UI_NETWORK_ETHERNET, "192.168.1.50");
@@ -1102,7 +1103,9 @@ enum power_and_remote_row {
   ROW_SET_UP_REMOTE,
 };
 enum power_row { ROW_TV_POWER, ROW_STANDBY_WITH_TV, ROW_STANDBY_AFTER_NO_USE, ROW_SLEEP_TIMER };
-enum network_row { ROW_WIFI, ROW_WEB_APP, ROW_AWAY, ROW_COMPUTERS, ROW_NETWORK_SYMBOL };
+enum network_row {
+  ROW_WIFI, ROW_IP_ADDRESS, ROW_WEB_APP, ROW_AWAY, ROW_COMPUTERS, ROW_NETWORK_SYMBOL
+};
 enum screensaver_row {
   ROW_SCREENSAVER_ON, ROW_SCREENSAVER_START, ROW_SCREENSAVER_GOALS, ROW_SCREENSAVER_PREVIEW
 };
@@ -4133,6 +4136,7 @@ static void capture_computers(lv_display_t *display, const char *directory) {
 
 static int app_login_choice = -1;
 static int tuner_sharing_choice = -1;
+static int shared_channels_choice = -1;
 static int app_login_resets;
 
 static void note_app_login(int enabled) {
@@ -4183,14 +4187,58 @@ static void note_tuner_sharing(int enabled) {
   tuner_sharing_choice = enabled;
 }
 
+static void note_shared_channels(int count) {
+  shared_channels_choice = count;
+}
+
 static void show_app_channel(const char *address, const char *channel) {
   struct ui_status status = sample_status();
   status.network.kind = address[0] ? UI_NETWORK_ETHERNET : UI_NETWORK_NONE;
   snprintf(status.network.address, sizeof status.network.address, "%s", address);
   snprintf(status.address, sizeof status.address, "%s", address);
-  snprintf(status.outside_stream, sizeof status.outside_stream, "%s", channel);
-  status.outside_in_app = channel[0] != 0;
+  snprintf(status.outside_app_stream, sizeof status.outside_app_stream, "%s", channel);
   ui_update(&status);
+}
+
+static void choose_shared_channels(int from, int count) {
+  press(UI_KEY_OK, 1);
+  expect_page_title("Channels at the same time");
+  expect(ui_settings_row() == from - 1, "shared channels: the page opens on the saved number");
+  press(count > from ? UI_KEY_DOWN : UI_KEY_UP, count > from ? count - from : from - count);
+  press(UI_KEY_OK, 1);
+  expect_page_title("Let Plex and Jellyfin use the tuners");
+  expect(shared_channels_choice == count, "shared channels: the chosen number is saved");
+  expect(ui_settings_row() == 2, "shared channels: a choice returns to its row");
+}
+
+static void capture_shared_channels(lv_display_t *display, const char *directory) {
+  ui_set_shared_channels_handler(note_shared_channels);
+  press(UI_KEY_DOWN, 1);
+  press(UI_KEY_OK, 1);
+  expect(ui_settings_row() == 0, "shared channels: the page opens on 1 channel");
+  expect_hint("Back", "Let Plex and Jellyfin use the tuners");
+  capture(display, directory, "08ctba-shared-channels");
+  press(UI_KEY_BACK, 1);
+  expect(shared_channels_choice == -1, "shared channels: Back changes nothing");
+  choose_shared_channels(1, 4);
+  choose_shared_channels(4, 4);
+  choose_shared_channels(4, 1);
+  choose_shared_channels(1, 1);
+  choose_shared_channels(1, 3);
+  capture(display, directory, "08ctbb-tuner-sharing-three-channels");
+  press(UI_KEY_OK, 1);
+  ui_set_tuner_sharing(0);
+  expect_page_title("Let Plex and Jellyfin use the tuners");
+  tuner_sharing_choice = -1;
+  expect(ui_settings_row() == 1, "shared channels: the last row is On after sharing stops");
+  press(UI_KEY_DOWN, 2);
+  expect(ui_settings_row() == 1, "shared channels: with sharing off, the list has two rows");
+  press(UI_KEY_OK, 1);
+  expect(tuner_sharing_choice == 1, "shared channels: with sharing off, the last row is On");
+  press(UI_KEY_DOWN, 1);
+  choose_shared_channels(3, 2);
+  press(UI_KEY_UP, 1);
+  ui_set_shared_channels_handler(NULL);
 }
 
 static void capture_tuner_sharing(lv_display_t *display, const char *directory) {
@@ -4207,8 +4255,14 @@ static void capture_tuner_sharing(lv_display_t *display, const char *directory) 
   press(UI_KEY_OK, 1);
   expect(tuner_sharing_choice == 1, "tuner sharing: On lets the apps use the tuners");
   capture(display, directory, "08ctc-tuner-sharing-on");
-  show_app_channel("192.168.1.51", "9HD Sydney");
+  capture_shared_channels(display, directory);
+  show_app_channel("192.168.1.51", "9HD Sydney, ABC TV");
   capture(display, directory, "08ctd-tuner-sharing-in-use");
+  ui_set_shared_channels(4);
+  show_app_channel("192.168.1.51", "ABC Entertains HD, SBS World Movies, 10 Peach Comedy, "
+    "9HD Sydney");
+  capture(display, directory, "08ctda-tuner-sharing-four-in-use");
+  ui_set_shared_channels(2);
   show_app_channel("", "");
   capture(display, directory, "08cte-tuner-sharing-no-network");
   show_app_channel("192.168.1.51", "");
@@ -4775,7 +4829,13 @@ static void capture_settings(lv_display_t *display, const char *directory) {
   expect(ui_settings_row() == last_network_row, "wifi: Fast-forward stops at the last row");
   capture(display, directory, "08fb-wifi-list-paged");
   press(UI_KEY_BACK, 1);
-  expect(!expect_page_hint(0, "Settings Network group"), "settings: paging hint hidden when rows fit");
+  expect(!expect_page_hint(1, "Settings Network group"),
+    "settings: paging hint shown when the note is below the rows");
+  open_settings_group(SETTINGS_POWER_AND_REMOTE);
+  expect(!expect_page_hint(0, "Settings Power and remote group"),
+    "settings: paging hint hidden when rows fit");
+  open_settings_group(SETTINGS_NETWORK);
+  focus_settings_row(ROW_WIFI);
   press(UI_KEY_OK, 1);
   press(UI_KEY_GREEN, 1);
   capture(display, directory, "08fa-wifi-rescanning");
@@ -6771,7 +6831,10 @@ static void check_sheet_fade(lv_display_t *display, const char *directory) {
   press(UI_KEY_INFO, 1);
   run_for(400);
   expect(ui_guide_details_open(), "picture fade: Info opens the programme sheet");
+  const int waiting_top = ui_guide_sheet_description_top();
   deliver_live_details("", 1, 1);
+  expect(ui_guide_sheet_description_top() == waiting_top,
+    "programme sheet: the description keeps its place when no episode arrives");
   expect(ui_guide_sheet_picture_opa() == LV_OPA_TRANSP,
     "picture fade: a late picture starts clear in the programme sheet");
   capture_fade(display, directory, "fade-sheet", ui_guide_sheet_picture_opa);
@@ -8231,6 +8294,7 @@ static int check_every_place_by_hand(lv_display_t *display) {
     {{SETTINGS_NETWORK, HAND_PATH_END}, UI_PLACE_NETWORK},
     {{SETTINGS_NETWORK, ROW_WEB_APP, HAND_PATH_END}, UI_PLACE_WEB_APP},
     {{SETTINGS_NETWORK, ROW_NETWORK_SYMBOL, HAND_PATH_END}, UI_PLACE_NETWORK_SYMBOL},
+    {{SETTINGS_NETWORK, ROW_IP_ADDRESS, HAND_PATH_END}, UI_PLACE_IP_ADDRESS},
     {{SETTINGS_GAMES, HAND_PATH_END}, UI_PLACE_GAMES_SETTINGS},
     {{SETTINGS_KIDS, HAND_PATH_END}, UI_PLACE_KIDS_SETTINGS},
     {{SETTINGS_SYSTEM, ROW_STATUS, 0}, UI_PLACE_SIGNAL},
@@ -14379,6 +14443,7 @@ static int check_menu_title(lv_display_t *display) {
 }
 
 #include "network-symbol-checks.h"
+#include "ip-address-checks.h"
 
 static void protect_sample(const char *title) {
   for (int i = 0; i < sample_recording_count; i++) {
@@ -21029,6 +21094,7 @@ static void check_reset_page(lv_display_t *display) {
 #include "settings-checks.h"
 #include "media-checks.h"
 static void check_welcome_page(lv_display_t *display, const char *directory);
+static void check_remote_setup(lv_display_t *display, const char *directory);
 static void check_recording_marks(lv_display_t *display, const char *directory);
 #include "panel-open-checks.h"
 #include "panel-motion-checks.h"
@@ -21078,6 +21144,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (getenv("FREETVBOX_LIVE_RECORD_MOCKUP")) return capture_live_record_mockup(display, directory);
+  if (getenv("FREETVBOX_IP_ADDRESS")) return check_ip_address(display, directory) != 0;
   if (getenv("FREETVBOX_PIP_V2")) return capture_pip_v2(display, directory);
   if (getenv("FREETVBOX_PAUSE_HIDE")) return capture_pause_and_hide(display, directory);
   if (getenv("FREETVBOX_LIVE_INFO_ONLY")) return check_live_info(display, directory);
@@ -21150,6 +21217,10 @@ int main(int argc, char **argv) {
   }
   if (getenv("FREETVBOX_WELCOME_PAGE")) {
     check_welcome_page(display, directory);
+    return failures ? 1 : 0;
+  }
+  if (getenv("FREETVBOX_REMOTE_SETUP")) {
+    check_remote_setup(display, directory);
     return failures ? 1 : 0;
   }
   if (getenv("FREETVBOX_PIN_CLIP")) {
@@ -21296,6 +21367,7 @@ int main(int argc, char **argv) {
   ui_show_learning(UI_KEY_TEXT, 9, 10, 1);
   expect(text_shown(lv_screen_active(), "Press Text"), "remote set-up: the last step asks for Text");
   capture(display, directory, "01f-relearning-text");
+  check_remote_setup(display, directory);
   check_install_hold(display, directory);
   check_welcome_page(display, directory);
   ui_show_home();
@@ -21425,7 +21497,7 @@ int main(int argc, char **argv) {
   capture_damaged(display, directory);
   check_play_all();
   const int menu_title_failures = check_menu_title(display) +
-    check_network_symbol(display, directory);
+    check_network_symbol(display, directory) + check_ip_address(display, directory);
   const int live_info_failures = check_live_info(display, directory);
   capture_your_media(display, directory);
   load_samples();
@@ -22570,3 +22642,4 @@ static void check_rail_hint_gap(lv_display_t *display, const char *directory) {
 #include "record-checks.h"
 #include "interrupted-checks.h"
 #include "library-size-checks.h"
+#include "remote-setup-checks.h"

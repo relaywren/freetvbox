@@ -131,14 +131,19 @@ int media_reply_links(int client, const struct http_request *request) {
   if (load_media_key(key)) return reply_error(client, 503, "Could not make the playlist link");
   char base[160];
   media_base_url(client, request, base, sizeof base);
-  char channel[128];
-  const int in_app = live_relay_channel(channel, sizeof channel);
+  struct live_relay_watching watching;
+  live_relay_watching(&watching);
+  const int in_app = !watching.screen[0] && watching.app_count;
   cJSON *links = cJSON_CreateObject();
   char playlist[300];
   snprintf(playlist, sizeof playlist, "%s%s?key=%s", base, PLAYLIST_PATH, key);
   cJSON_AddStringToObject(links, "playlist", playlist);
-  cJSON_AddStringToObject(links, "live_channel", channel);
+  cJSON_AddStringToObject(links, "live_channel", in_app ? watching.apps[0] : watching.screen);
   cJSON_AddBoolToObject(links, "live_in_app", in_app);
+  cJSON *apps = cJSON_AddArrayToObject(links, "app_channels");
+  for (int i = 0; i < watching.app_count; i++) {
+    cJSON_AddItemToArray(apps, cJSON_CreateString(watching.apps[i]));
+  }
   char *json = cJSON_PrintUnformatted(links);
   cJSON_Delete(links);
   if (!json) return reply_error(client, 503, "Out of memory");

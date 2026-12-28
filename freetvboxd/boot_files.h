@@ -28,6 +28,9 @@ typedef int (*boot_files_healthy_fn)(void);
 int boot_files_screen_fits(double free_bytes, double program_bytes);
 int boot_files_install(const struct boot_files_paths *paths, const char *script_text,
   size_t script_size);
+int boot_files_install_dhcp_script(void);
+int boot_files_replace_dhcp_script(const struct update_script_paths *paths, const char *text,
+  size_t size);
 int boot_files_install_script(const char *path, const char *trial, const char *text,
   size_t size);
 int boot_files_install_update_script(const struct update_script_paths *paths, const char *text,

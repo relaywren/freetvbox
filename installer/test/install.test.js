@@ -1,7 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {confirmBootSettings, finishTvheadendSetup, markSetupPendingCommand, readRemoteLearnt,
-  readWifiAddress, remoteKeysLearnt, waitForLiveChannelSetup} from '../src/install.js'
+  readWifiAddress, remoteKeysLearnt, tryTvOnBox, waitForLiveChannelSetup,
+  withoutTestLeft} from '../src/install.js'
 
 const recordingShell = () => {
   const commands = []
@@ -35,6 +36,40 @@ test('boot settings are confirmed once SSH answers', async () => {
     tries: 3, pauseMs: 1}).catch(() => {})
   assert.equal(attempts, 2)
   assert.equal(confirms(shell), true)
+})
+
+const trialOf = ({isInstalled, result}) => {
+  const calls = []
+  const tvHold = {release: async () => calls.push('release'), hold: async () => calls.push('hold'),
+    beatAt: () => calls.push('beat')}
+  const trialRun = {}
+  const work = tryTvOnBox({shell: recordingShell(), address: '192.168.1.51', tvHold, trialRun,
+    isInstalled,
+    recording: {uuid: 'a'.repeat(32), channels: []},
+    play: async () => [{part: 'live TV', result, detail: 'no picture and no sound'}]})
+  return {calls, trialRun, work}
+}
+
+test('a failed part of the TV trial stops a new install and names the part', async () => {
+  const {work, trialRun} = trialOf({isInstalled: false, result: 'failed'})
+  await assert.rejects(work, /live TV: no picture and no sound/)
+  assert.equal(trialRun.step, 'live TV')
+})
+
+test('a failed part of the TV trial does not stop an update of an installed box', async () => {
+  const {work, calls} = trialOf({isInstalled: true, result: 'failed'})
+  assert.equal((await work)[0].result, 'failed')
+  assert.deepEqual(calls, ['release', 'hold', 'beat'])
+})
+
+test('the test recording is deleted after a failure and after a pass', async () => {
+  const calls = []
+  const client = {call: async (name, {uuid}) => calls.push([name, uuid])}
+  await assert.rejects(withoutTestLeft({client, uuid: 'x',
+    work: async () => { throw new Error('no picture') }}), /no picture/)
+  assert.equal(await withoutTestLeft({client, uuid: 'x', work: async () => 'done'}), 'done')
+  await withoutTestLeft({client, work: async () => null})
+  assert.deepEqual(calls, [['idnode/delete', 'x'], ['idnode/delete', 'x']])
 })
 
 test('Wi-Fi address comes from the box status', async () => {

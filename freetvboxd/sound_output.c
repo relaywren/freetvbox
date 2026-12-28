@@ -28,7 +28,7 @@ int NEXUS_AudioPlayback_GetStatus(void *playback, void *status);
 #define WAKE_CHECK_MS 1000
 #define CHUNK_FRAMES 1024u
 #define BYTES_PER_FRAME 4u
-#define STATUS_WORDS 32
+#define STATUS_WORDS 256
 #define STATUS_QUEUED_WORD 10
 #define STATUS_FIFO_WORD 11
 #define FIFO_SANE_BYTES (1024u * 1024u)

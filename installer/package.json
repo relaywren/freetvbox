@@ -1,6 +1,6 @@
 {
   "name": "freetvbox",
-  "version": "1.0.3",
+  "version": "1.0.12",
   "description": "Turn a Fetch Mighty set-top box into a self-contained 4-tuner TVHeadend recorder",
   "type": "module",
   "bin": {"freetvbox": "bin/freetvbox.js"},

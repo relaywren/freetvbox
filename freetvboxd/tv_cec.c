@@ -6,7 +6,9 @@
 #include "bt_keymap.h"
 #include "cec_messages.h"
 #include "display.h"
+#include "maker_library.h"
 #include "monotonic.h"
+#include "nexus_sizes.h"
 #include "remote.h"
 #include "settings.h"
 #include "tv_ask_plan.h"
@@ -34,7 +36,9 @@ int NEXUS_Cec_GetStatus(void *cec, void *status);
 #define CEC_QUERY_TICK_SECONDS 1
 #define CEC_OPEN_RETRY_SECONDS 5
 #define CEC_NAME_LIMIT 14
-#define CEC_OUTBOX_SIZE 8
+#define CEC_OUTBOX_SIZE 16
+#define CEC_KEY_PAIR 2
+#define CEC_KEY_FRAME_LIMIT 8
 #define CEC_ADDRESS_BYTES_BEFORE_OPCODE 2
 #define CEC_ABORT_WRONG_MODE 0x01
 #define CEC_DEVICE_FILE "/tmp/sda1/freetvbox/cec-device.txt"
@@ -46,11 +50,11 @@ int NEXUS_Cec_GetStatus(void *cec, void *status);
 #define CEC_ACTIVE_TEMP_FILE CEC_ACTIVE_FILE ".new"
 #define NEXUS_CONFIGURATION_BYTES 4096
 #define NEXUS_CONFIGURATION_CEC_OFFSET 0x104
-#define NEXUS_CEC_SETTINGS_WORDS 16
+#define NEXUS_CEC_SETTINGS_WORDS 256
 #define NEXUS_CEC_POLLING_OFF_BYTE 40
 #define NEXUS_CEC_LOGICAL_BYTE 41
 #define NEXUS_CEC_DEVICE_TYPE_WORD 11
-#define NEXUS_CEC_STATUS_WORDS 16
+#define NEXUS_CEC_STATUS_WORDS 256
 #define NEXUS_CEC_STATUS_LOGICAL_BYTE 3
 
 static volatile int ready;
@@ -124,6 +128,11 @@ static void receive_message(const uint8_t *buffer, unsigned length, const uint8_
 static void log_frame(const struct cec_frame *frame);
 static void answer_frame(const struct cec_frame *frame, uint8_t logical);
 static void post_replies(const struct cec_reply *replies, int count);
+static void post_key_pair(const struct cec_reply pair[CEC_KEY_PAIR]);
+static int key_pair_fits(void);
+static void add_to_outbox(const struct cec_reply *reply);
+static unsigned outbox_room(void);
+static unsigned key_frames_waiting(void);
 static void handle_key_frame(const struct cec_frame *frame);
 static void read_reply(const struct cec_frame *frame);
 
@@ -195,11 +204,11 @@ int tv_cec_shows_box(void) {
 
 int tv_cec_press_tv_key(uint8_t code) {
   if (!ready) return -1;
-  const struct cec_reply press[2] = {
+  const struct cec_reply press[CEC_KEY_PAIR] = {
     {"USER_CONTROL_PRESSED", CEC_ADDRESS_TV, CEC_USER_CONTROL_PRESSED, {code}, 1},
     {"USER_CONTROL_RELEASED", CEC_ADDRESS_TV, CEC_USER_CONTROL_RELEASED, {0}, 0},
   };
-  post_replies(press, 2);
+  post_key_pair(press);
   return 0;
 }
 
@@ -557,10 +566,11 @@ static const char *read_first_word(const char *path, char *word, size_t size) {
 
 static void *nexus_cec_handle(void) {
   static uint8_t configuration[NEXUS_CONFIGURATION_BYTES] __attribute__((aligned(8)));
+  if (!maker_can(MAKER_TV_NAME)) return NULL;
   NEXUS_Platform_GetConfiguration(configuration);
   void *cec = NULL;
   memcpy(&cec, configuration + NEXUS_CONFIGURATION_CEC_OFFSET, sizeof cec);
-  return cec;
+  return nexus_size_fits(NEXUS_SIZE_CEC, cec) ? cec : NULL;
 }
 
 static int set_nexus_claim(void *cec, struct cec_claim claim) {
@@ -576,7 +586,8 @@ static int set_nexus_claim(void *cec, struct cec_claim claim) {
 static uint8_t nexus_logical(void *cec) {
   uint32_t status[NEXUS_CEC_STATUS_WORDS] = {0};
   if (NEXUS_Cec_GetStatus(cec, status)) return CEC_ADDRESS_UNKNOWN;
-  return ((const uint8_t *)status)[NEXUS_CEC_STATUS_LOGICAL_BYTE];
+  const uint8_t logical = ((const uint8_t *)status)[NEXUS_CEC_STATUS_LOGICAL_BYTE];
+  return logical <= CEC_ADDRESS_BROADCAST ? logical : CEC_ADDRESS_UNKNOWN;
 }
 
 static void announce_device(void) {
@@ -768,16 +779,46 @@ static void log_follow_change(enum cec_tv_power power, enum tv_input input) {
 static void post_replies(const struct cec_reply *replies, int count) {
   pthread_mutex_lock(&box_lock);
   for (int i = 0; i < count; i++) {
-    const unsigned next = (outbox_head + 1) % CEC_OUTBOX_SIZE;
-    if (next == outbox_tail) {
+    if (!outbox_room()) {
       printf("FREETVBOXD CEC OUTBOX_FULL DROPPED=%s\n", replies[i].name);
       break;
     }
-    outbox[outbox_head] = replies[i];
-    outbox_head = next;
+    add_to_outbox(&replies[i]);
   }
   if (count || active_unsaved) pthread_cond_signal(&outbox_filled);
   pthread_mutex_unlock(&box_lock);
+}
+
+static void post_key_pair(const struct cec_reply pair[CEC_KEY_PAIR]) {
+  pthread_mutex_lock(&box_lock);
+  const int fits = key_pair_fits();
+  for (int i = 0; fits && i < CEC_KEY_PAIR; i++) add_to_outbox(&pair[i]);
+  if (fits) pthread_cond_signal(&outbox_filled);
+  pthread_mutex_unlock(&box_lock);
+  if (!fits) printf("FREETVBOXD CEC KEY_NOT_QUEUED\n");
+}
+
+static int key_pair_fits(void) {
+  return outbox_room() >= CEC_KEY_PAIR &&
+    key_frames_waiting() + CEC_KEY_PAIR <= CEC_KEY_FRAME_LIMIT;
+}
+
+static void add_to_outbox(const struct cec_reply *reply) {
+  outbox[outbox_head] = *reply;
+  outbox_head = (outbox_head + 1) % CEC_OUTBOX_SIZE;
+}
+
+static unsigned outbox_room(void) {
+  return (outbox_tail + CEC_OUTBOX_SIZE - outbox_head - 1) % CEC_OUTBOX_SIZE;
+}
+
+static unsigned key_frames_waiting(void) {
+  unsigned waiting = 0;
+  for (unsigned at = outbox_tail; at != outbox_head; at = (at + 1) % CEC_OUTBOX_SIZE) {
+    waiting += outbox[at].opcode == CEC_USER_CONTROL_PRESSED ||
+      outbox[at].opcode == CEC_USER_CONTROL_RELEASED;
+  }
+  return waiting;
 }
 
 static void handle_key_frame(const struct cec_frame *frame) {

@@ -95,7 +95,7 @@ test('the address goes when the installer ends', async () => {
   watched.stdin.end()
   assert.equal(await goneWithin({mac, seconds: 4}), true)
   assert.match(mac.addresses(), /inet 192\.168\.1\.20 /)
-  assert.deepEqual(mac.calls().trim().split('\n'), ['en0', '-a',
+  assert.deepEqual(mac.calls().trim().split('\n'), ['en0', '-a', 'en0',
     `en0 inet ${ADDRESS} netmask 255.255.255.0 alias`, '-a', `en0 inet ${ADDRESS} -alias`])
 })
 
@@ -136,6 +136,23 @@ test('the next admin step takes an old address away, but never one of the router
   assert.equal(takesOld({address: ''}), false)
 })
 
+const WIDE = '10.0.0.88'
+
+test('the factory server address gets the mask of all 10.x, beside a home 10.0.0.x, and goes', async () => {
+  const mac = pretendMac('wide', {extra: '\tinet 10.0.0.5 netmask 0xffffff00\n'})
+  const watched = startWatched()
+  assert.equal(runHelper(mac.helper, 'en0', WIDE, watched.pid, 60).status, 0)
+  assert.match(mac.calls(), /en0 inet 10\.0\.0\.88 netmask 255\.0\.0\.0 alias/)
+  assert.equal(runHelper(mac.helper, 'en0', WIDE, watched.pid, 60).status, 22)
+  watched.kill()
+  await sleep(2500)
+  assert.doesNotMatch(mac.addresses(), /10\.0\.0\.88/)
+  assert.match(mac.addresses(), /10\.0\.0\.5 /)
+  const line = (mask) => `\tinet ${WIDE} netmask ${mask}\n`
+  assert.equal(takesOld({address: WIDE, extra: line('0xff000000')}), true)
+  assert.equal(takesOld({address: WIDE, extra: line('0xffffff00')}), false)
+})
+
 test('a changed note gives the helper no old address', () => {
   const oldOf = (old) => {
     const {oldCard, oldAddress} = checkedValues({...good, old})
@@ -149,7 +166,7 @@ test('a changed note gives the helper no old address', () => {
 test('an address that is there before the start is not taken for our own', async () => {
   const pretend = pretendHelper({})
   pretend.state.isShown = true
-  await assert.rejects(addSecondAddress({...good, ...pretend}), {code: 'busy'})
+  await assert.rejects(addSecondAddress({...good, ...pretend}), {code: 'address-taken'})
   assert.equal(pretend.state.pid, null)
 })
 
@@ -186,6 +203,10 @@ test('an ended installer, an unknown card, a used network and a refused address 
   const used = pretendMac('used', {extra: '\tinet 10.204.236.7 --> 10.204.236.7 netmask 0xffffffff\n'})
   assert.equal(runHelper(used.helper, 'en0', ADDRESS, watched.pid, 60).status, 22)
   assert.doesNotMatch(used.calls(), /alias/)
+  const beside = pretendMac('beside')
+  const elsewhere = beside.helper.replace('ifconfig\' -a', 'ifconfig\' -a; echo "	inet 10.204.236.7 netmask 0xffffff00"')
+  assert.notEqual(elsewhere, beside.helper)
+  assert.equal(runHelper(elsewhere, 'en0', ADDRESS, watched.pid, 60).status, 0)
   const refused = pretendMac('refused', {adds: false})
   assert.equal(runHelper(refused.helper, 'en0', ADDRESS, watched.pid, 60).status, 23)
   assert.doesNotMatch(refused.calls(), /-alias/)
@@ -202,7 +223,7 @@ test('the Mac prompt passes each value whole and gives back the helper code',
     assert.match(mac.addresses(), /inet 10\.204\.236\.91 /)
     const again = ask('en0', ADDRESS, watched.pid, 60)
     assert.equal(helperFailure({platform: 'darwin', code: again.status, stderr: again.stderr,
-      host: '10.204.236.90'}).code, 'busy')
+      host: '10.204.236.90'}).code, 'address-taken')
     const injected = ask('en0; touch /tmp/no', ADDRESS, watched.pid, 60)
     assert.equal(helperFailure({platform: 'darwin', code: injected.status,
       stderr: injected.stderr}).code, 'unavailable')
@@ -251,7 +272,7 @@ test('each way that a prompt ends has its reason', () => {
   assert.equal(reason('darwin', 1, 'execution error: The administrator user name or password ' +
     'was incorrect. (-60005)\n'), 'refused')
   assert.equal(reason('linux', 1, ''), 'refused')
-  assert.equal(reason('linux', 22, ''), 'busy')
+  assert.equal(reason('linux', 22, ''), 'address-taken')
   assert.equal(reason('win32', 30, ''), 'cancelled')
   assert.equal(reason('win32', 31, ''), 'refused')
   assert.equal(reason('win32', 1, ''), 'unavailable')

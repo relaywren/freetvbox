@@ -82,7 +82,7 @@ test('after the set-up the drive is checked again and the install has its free s
 test('a drive that can not be mounted is never read as empty and never written', async () => {
   const shell = makeShell((command) => /-b \/dev\/sda1/.test(command) ? {output: 'present'}
     : /mount -t xfs/.test(command) ? {code: 32} : {})
-  assert.deepEqual(await box.checkStorage(shell), {ok: false, reason: 'mount-failed'})
+  assert.deepEqual(await box.checkStorage(shell), {ok: false, reason: 'mount-failed', device: '/dev/sda1'})
   assert.deepEqual(shell.commands.filter(isWrite), [])
   const source = fs.readFileSync(new URL('../src/install.js', import.meta.url), 'utf8')
   assert.match(source, /const canPrepare = \['no-drive', 'unfinished-drive'\]\.includes\(storage\.reason\)/)

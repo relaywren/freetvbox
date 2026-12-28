@@ -131,11 +131,11 @@ Prefer to read? The [guide](https://furey.github.io/freetvbox/overview) is on th
 
 This is the easy way on a Mac or a Windows PC:
 
-| Computer                             | Download                                                                                                                                           |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/latest/download/Freetvbox-Installer-Mac-Apple-silicon.dmg) |
-| Mac with an Intel processor          | [Freetvbox-Installer-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/latest/download/Freetvbox-Installer-Mac-Intel.dmg)                 |
-| Windows 10 or 11                     | [Freetvbox-Installer-Windows.exe](https://github.com/furey/freetvbox/releases/latest/download/Freetvbox-Installer-Windows.exe)                     |
+| Computer                             | Download                                                                                                                                                          |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-1.0.12-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.12/Freetvbox-Installer-1.0.12-Mac-Apple-silicon.dmg) |
+| Mac with an Intel processor          | [Freetvbox-Installer-1.0.12-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.12/Freetvbox-Installer-1.0.12-Mac-Intel.dmg)                 |
+| Windows 10 or 11                     | [Freetvbox-Installer-1.0.12-Windows.exe](https://github.com/furey/freetvbox/releases/download/v1.0.12/Freetvbox-Installer-1.0.12-Windows.exe)                     |
 
 The first time you open it, your computer warns you that it has no paid signing certificate. [First open](https://furey.github.io/freetvbox/install#first-open) shows how to get past that.
 
@@ -166,7 +166,7 @@ This downloads the installer, checks its signature and starts it. It also leaves
 1. Plug the box into your router with a network cable.
 2. Switch the box off and on at the wall, and wait for "Welcome to Fetch" on the TV.
 3. Enter the Service Mode sequence on the Fetch remote. You have 14 seconds from "Welcome to Fetch", so read these steps first. If your remote has its own number keys, skip the two steps with <kbd>123</kbd>.
-   1. Press <kbd>Up</kbd> <kbd>Down</kbd> <kbd>Left</kbd> <kbd>Right</kbd>.
+   1. Press <kbd>Up</kbd> <kbd>Down</kbd> <kbd>Left</kbd> <kbd>Right</kbd> on the ring around <kbd>OK</kbd>, not on the number keys.
    2. Cover the IR transmitter at the front of the remote with your hand, and press <kbd>123</kbd> while it is covered.
    3. Uncover it, and press <kbd>6</kbd> <kbd>9</kbd> <kbd>1</kbd> <kbd>5</kbd> straight away.
    4. Cover it again, and press <kbd>123</kbd> to turn the numbers off.

@@ -22,10 +22,12 @@ else
 fi
 "$repo/boot-hook/build.sh" > /dev/null
 "$here/receiver/build.sh" > /dev/null
+"$repo/library-check/build.sh" > /dev/null
 alpine_packages=$("$repo/alpine/fetch-bootstrap-packages.sh")
 rm -rf "$payload"
 mkdir -p "$payload/home" "$payload/data" "$payload/welcome" "$payload/compat" "$payload/copy"
 cp "$here/receiver/receive-files" "$payload/copy/"
+cp "$repo/library-check/library-check" "$payload/compat/"
 cp "$repo/boot-hook/hook.so" "$repo/boot-hook/boot.sh" "$repo/boot-hook/update.sh" \
   "$repo/boot-hook/uninstall.sh" "$repo/boot-hook/udhcpc.script" "$payload/home/"
 if [ -f "$repo/boot-hook/update-key.pub" ]; then cp "$repo/boot-hook/update-key.pub" "$payload/home/"

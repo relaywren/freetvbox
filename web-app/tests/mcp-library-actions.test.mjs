@@ -283,7 +283,8 @@ test('change_settings changes everyday settings and refuses the rest', async () 
   assertNoSecrets(changed)
   await mcp.call('change_settings', {clock: 12, subtitles: false})
   for (const name of ['keep_deleted_recordings', 'auto_delete_watched', 'keep_episodes',
-    'share_tuners', 'dlna_sharing', 'app_login', 'away_from_home', 'developer_access',
+    'share_tuners', 'share_tuner_count', 'dlna_sharing', 'app_login', 'away_from_home',
+    'developer_access',
     'agent_access', 'agent_delete', 'auto_update', 'tv_control', 'voice_search',
     'netflix_button', 'extra_button_3', 'live_pause_hours', 'make_room_for_recordings']) {
     const {code: refused, message} = await mcp.call('change_settings', {[name]: true})

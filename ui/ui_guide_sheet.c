@@ -201,6 +201,13 @@ void ui_guide_sheet_hide(void) {
   stop_picture_fade();
 }
 
+int ui_guide_sheet_description_top(void) {
+  lv_area_t place;
+  lv_obj_update_layout(description);
+  lv_obj_get_coords(description, &place);
+  return place.y1;
+}
+
 int ui_guide_sheet_picture_opa(void) {
   return lv_obj_get_style_opa(picture, 0);
 }
@@ -308,7 +315,7 @@ static void apply_imagery(int may_fade) {
   const int has_picture = pictures_enabled && current && details.picture && soft_picture;
   const int finished_without = pictures_enabled && current && details.finished && !details.picture;
   set_optional_text(episode, pictures_enabled && current ? details.episode : "");
-  if (pictures_enabled && !(current && details.finished)) show_object(episode, 1);
+  if (pictures_enabled) show_object(episode, 1);
   place_area();
   place_picture(has_picture, may_fade);
   place_fallback(finished_without);

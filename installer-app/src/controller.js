@@ -1,10 +1,11 @@
-import {redactSecrets} from '../../installer/src/redact.js'
+import {withoutSecrets} from '../../installer/src/safe-text.js'
 import {regionForTimeZone} from '../../installer/src/regions.js'
 import {packagesNotice} from '../../installer/src/finish-words.js'
 import {weakChannelsNotice} from '../../installer/src/weak-channels.js'
 import path from 'node:path'
 import {createReach} from './reach-controller.js'
 import {createGuiUi} from './gui-ui.js'
+import {choiceWords, NO_RUN_LOG, withRunLog} from '../../installer/src/run-log.js'
 import {describeFailure, markExact} from './advice.js'
 import {drivePlan, installPlan, uninstallPlan, finishPlan, followPlan, bringInPlan, FOLLOW_LABEL,
   FETCH_LABEL}
@@ -29,7 +30,7 @@ const PROBE_MS = 3000
 const FIND_AGAIN_SECONDS = 30
 
 export const createController = ({core, appVersion, emit, platform = process.platform,
-  writeClipboard = () => {}}) => {
+  writeClipboard = () => {}, runLog = NO_RUN_LOG}) => {
   const prompts = new Map()
   const state = {running: false, nextPrompt: 1, last: null, backup: null, backupFile: null, backupMac: null,
     canCarryOn: false, stickAllowedOn: null, isWaitStopped: false, drive: null, sources: null,
@@ -50,8 +51,15 @@ export const createController = ({core, appVersion, emit, platform = process.pla
   }
 
   const findBoxes = async () => {
-    const boxes = await core.labelBoxes({boxes: await core.findBoxes()})
-    return {boxes: await Promise.all(boxes.map((found) => withUnfinished(boxView({found, appVersion}))))}
+    runLog.begin('find')
+    const boxes = await viewBoxes(await core.findBoxes())
+    runLog.note(`search of this network: ${boxes.map(({kind}) => kind).join(', ') || 'no boxes'}`)
+    return {boxes}
+  }
+
+  const viewBoxes = async (found) => {
+    const boxes = await core.labelBoxes({boxes: found})
+    return Promise.all(boxes.map((box) => withUnfinished(boxView({found: box, appVersion}))))
   }
 
   const withUnfinished = async (view) => ({...view,
@@ -60,7 +68,9 @@ export const createController = ({core, appVersion, emit, platform = process.pla
   const connect = async ({address}) => {
     const host = String(address ?? '').trim()
     if (!IPV4.test(host)) return {error: 'invalid-address', host}
+    runLog.begin('connect')
     const found = await core.probeHost({host, timeoutMs: PROBE_MS})
+    runLog.note(`reply from the typed address: ${found?.kind ?? 'none'}`)
     if (!found) return {error: 'no-answer', host}
     const [labelled] = await core.labelBoxes({boxes: [found]})
     return {box: await withUnfinished(boxView({appVersion,
@@ -69,8 +79,8 @@ export const createController = ({core, appVersion, emit, platform = process.pla
 
   const dropPrompts = () => [...prompts.keys()].forEach((id) => answerPrompt({id, answer: null}))
 
-  const {hasNearbyBox, leftoverAddress, reach, cancelReach} = createReach({core, prompt, dropPrompts,
-    emit, platform, connect: (args) => connect(args)})
+  const {hasNearbyBox, leftoverAddress, reach, findHidden, cancelReach} = createReach({core, prompt,
+    dropPrompts, emit, platform, viewBoxes, connect, runLog})
 
   const checkBox = ({host}) => {
     if (state.check?.host === host) return state.check.reply
@@ -82,7 +92,8 @@ export const createController = ({core, appVersion, emit, platform = process.pla
   }
 
   const readBox = async ({host}) => {
-    const ui = createGuiUi({plan: installPlan, emit: () => {}, prompt})
+    runLog.begin('check')
+    const ui = withRunLog({runLog, ui: createGuiUi({plan: installPlan, emit: () => {}, prompt})})
     try {
       state.drive = null
       const facts = await core.check({host, ui,
@@ -100,6 +111,7 @@ export const createController = ({core, appVersion, emit, platform = process.pla
       return {facts: factsView(facts), sources: sourcesOf(state),
         unfinished: await core.unfinishedInstall(facts.mac)}
     } catch (error) {
+      runLog.note(`the box check stopped: ${withoutSecrets(error.message)}`)
       return {error: {...describeFailure(error), boxProblem: shortProblemOf(error),
         hasGuide: Boolean(error.advice?.includes(DRIVE_GUIDE))}}
     } finally {
@@ -147,9 +159,12 @@ export const createController = ({core, appVersion, emit, platform = process.pla
     }
   }
 
-  const goBackToFetch = async ({host, mac}) => {
-    if (state.running) return {error: {message: 'The installer is already working on a box.'}}
-    const ui = createGuiUi({plan: installPlan, emit: () => {}, prompt})
+  const goBackToFetch = (args) => state.running
+    ? {error: {message: 'The installer is already working on a box.'}}
+    : runLog.run({name: BACK_TO_FETCH, work: () => startFetchAgain(args)})
+
+  const startFetchAgain = async ({host, mac}) => {
+    const ui = withRunLog({runLog, ui: createGuiUi({plan: installPlan, emit: () => {}, prompt})})
     if (!await prompt(BACK_TO_FETCH_QUESTION) || state.running) return {cancelled: true}
     Object.assign(state, {running: true, last: {host, action: BACK_TO_FETCH, ui, failure: null}})
     emit({type: 'going-back'})
@@ -205,13 +220,22 @@ export const createController = ({core, appVersion, emit, platform = process.pla
       chosenInstall({sources: before.list, source: answers?.source})?.id
   }
 
-  const run = async ({host, mac, action, keep, answers, level, checkAgain, isCarryingOn = false}) => {
+  const run = async (args) => {
     if (state.running) return {error: {message: 'The installer is already working on a box.'}}
-    const task = Object.hasOwn(TASKS, action) ? TASKS[action] : null
+    const task = Object.hasOwn(TASKS, args.action) ? TASKS[args.action] : null
     if (!task) return {error: {message: 'The installer does not have that action.'}}
+    return runLog.run({name: args.action, work: () => {
+      const words = choiceWords(args.answers)
+      if (words) runLog.note(`choices: ${words}`)
+      return runTask({...args, task})
+    }})
+  }
+
+  const runTask = async ({task, host, mac, action, keep, answers, level, checkAgain,
+    isCarryingOn = false}) => {
     Object.assign(state, {running: true, isWaitStopped: false})
-    const ui = createGuiUi({plan: task.plan, emit, prompt,
-      answers: task.picksAlone ? {} : null})
+    const ui = withRunLog({runLog, ui: createGuiUi({plan: task.plan, emit, prompt,
+      answers: task.picksAlone ? {} : null})})
     const failed = state.last
     state.last = {host, action, ui, failure: null}
     try {
@@ -258,15 +282,17 @@ export const createController = ({core, appVersion, emit, platform = process.pla
     return {}
   }
 
-  const details = () => {
-    const text = detailsText({appVersion, platform, last: state.last})
+  const details = ({hasResult = false} = {}) => {
+    const lines = hasResult ? resultLines(state.last) : []
+    const text = [...lines, runLog.copyText()].join('\n')
     writeClipboard(text)
     return {text}
   }
 
   return {findBoxes, connect, checkBox, goBackToFetch, readFacts, cleanUpReturned, chooseBackup,
     deleteKept, run, stopWaiting,
-    answerPrompt, details, hasNearbyBox, leftoverAddress, reach, cancelReach, isRunning: () => state.running,
+    answerPrompt, details, hasNearbyBox, leftoverAddress, reach, findHidden, cancelReach,
+    isRunning: () => state.running,
     runningAction: () => (state.running ? state.last?.action ?? null : null),
     runningStep: () => state.last?.ui.phase() ?? 0}
 }
@@ -444,6 +470,7 @@ export const boxView = ({found, appVersion}) => ({
   network: found.addresses?.find((entry) => entry.host === found.host)?.network ?? 'Ethernet',
   action: actionFor({found, appVersion}),
   uninstall: found.uninstall ?? null,
+  ...(found.isSilent && {isSilent: true}),
   level: found.level ?? null,
   ...(found.locked && {installedFrom: found.installedFrom ?? null,
     isUninstallKnown: Boolean(found.isUninstallKnown)})
@@ -507,14 +534,7 @@ const resolveHost = async ({core, host, mac}) => {
   return again ?? host
 }
 
-const detailsText = ({appVersion, platform, last}) => {
-  const lines = [
-    `Freetvbox Installer ${appVersion} on ${platform}`,
-    `Box: ${last?.host ?? 'none chosen'}`,
-    `Action: ${last?.action ?? 'none'}`
-  ]
-  if (last?.webApp) lines.push(`Web app: ${last.webApp}`)
-  if (last?.failure) lines.push(`Stopped: ${last.failure.message}`)
-  lines.push('', ...(last?.ui.log() ?? []))
-  return redactSecrets(plainWords(lines.join('\n')))
-}
+const resultLines = (last) => [
+  ...(last?.webApp ? [`Web app: ${last.webApp}`] : []),
+  ...(last?.ui.autoPicks() ?? []).map(({label, picked}) =>
+    `Picked without a question: ${label}: ${picked}`)]

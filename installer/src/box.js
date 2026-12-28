@@ -1,5 +1,6 @@
 import {KNOWN_FIRMWARE, FINGERPRINT_FILES} from './firmware.js'
 import {markCommand} from './drive-setup.js'
+import {mountCommand, wholeDiskCommand} from './fetch-drive.js'
 
 export const ENV_PARTITIONS = ['/dev/mmcblk0p1', '/dev/mmcblk0p2']
 export const VENDOR_PATH = 'LD_LIBRARY_PATH=/lib:/usr/lib:/home/hybroad/lib'
@@ -76,13 +77,14 @@ export const describeBox = async (shell) => {
 
 export const checkStorage = async (shell) => {
   const {output: blocks} = await shell.run('[ -b /dev/sda1 ] && echo present || echo missing')
-  if (blocks !== 'present') return {ok: false, reason: 'no-drive'}
+  const isPartition = blocks === 'present'
+  if (!isPartition && !await isWholeDisk(shell)) return {ok: false, reason: 'no-drive'}
+  const device = isPartition ? '/dev/sda1' : '/dev/sda'
   const {output: mounts} = await shell.run(`grep ' ${MOUNT_POINT} ' /proc/mounts | head -1 | cut -d' ' -f3`)
   if (!mounts) {
-    const {output: mark} = await shell.run(markCommand())
-    if (/UNFINISHED/.test(mark)) return {ok: false, reason: 'unfinished-drive'}
-    const {code} = await shell.run(`mkdir -p ${MOUNT_POINT} && mount -t xfs /dev/sda1 ${MOUNT_POINT}`)
-    if (code !== 0) return {ok: false, reason: 'mount-failed'}
+    if (isPartition && await isUnfinished(shell)) return {ok: false, reason: 'unfinished-drive'}
+    const {code} = await shell.run(`mkdir -p ${MOUNT_POINT} && mount -t xfs ${device} ${MOUNT_POINT}`)
+    if (code !== 0) return {ok: false, reason: 'mount-failed', device}
   }
   const {output: df} = await shell.run(`df -k ${MOUNT_POINT} | tail -1`)
   const [, sizeKb, usedKb, freeKb] = df.trim().split(/\s+/).map(Number)
@@ -92,10 +94,13 @@ export const checkStorage = async (shell) => {
   return {
     ok: freeGb >= MIN_FREE_GB,
     reason: freeGb >= MIN_FREE_GB ? null : 'full',
+    device,
     sizeGb: sizeKb / 1048576, usedGb: usedKb / 1048576, freeGb,
     oldRecordings: Number(recordings) || 0,
   }
 }
+
+export const mountDriveCommand = () => mountCommand(MOUNT_POINT)
 
 export const checkPersistentHome = async (shell) => {
   const {output} = await shell.run(`grep ' /root ' /proc/mounts | head -1 | cut -d' ' -f3`)
@@ -103,6 +108,12 @@ export const checkPersistentHome = async (shell) => {
   const {code} = await shell.run('touch /root/.fm-write-test && rm /root/.fm-write-test')
   return {ok: code === 0, reason: code === 0 ? null : 'read-only'}
 }
+
+const isWholeDisk = async (shell) =>
+  /^WHOLE_DISK$/m.test((await shell.run(wholeDiskCommand())).output)
+
+const isUnfinished = async (shell) =>
+  /UNFINISHED/.test((await shell.run(markCommand())).output)
 
 const parseEnvironment = (text) => Object.fromEntries(text.split('\n')
   .map((line) => line.trim())

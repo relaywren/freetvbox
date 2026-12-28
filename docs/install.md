@@ -15,7 +15,7 @@ Allow about half an hour. You're only busy for the first few minutes, and then i
 - A closed Fetch account. Paused or suspended [isn't enough](/faq#does-my-fetch-account-have-to-be-closed).
 - The Fetch remote.
 - A network (Ethernet) cable that reaches from the box to your router. [Wi-Fi won't work for the install](/faq#can-i-install-over-wi-fi), but you can switch to it afterwards.
-- The TV aerial cable, plugged into the box.
+- The TV aerial cable, plugged into the box. The install needs it to find your channels. Your computer can be in another room, as long as it's on the same home network.
 - A Mac (macOS 13 or later), a Windows 10 or 11 PC, or a [Linux PC](#via-the-command-line), on the same home network. It's fine if the computer is on Wi-Fi. You'll need an administrator account on it.
 - An internet connection, for about 160&nbsp;MB of downloads as well as the installer.
 
@@ -23,11 +23,11 @@ If you've put PhoenixDVR on the box, read [Move from PhoenixDVR](/from-phoenix) 
 
 ## Download the installer
 
-| Computer                             | Download                                                                                                                                           |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/latest/download/Freetvbox-Installer-Mac-Apple-silicon.dmg) |
-| Mac with an Intel processor          | [Freetvbox-Installer-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/latest/download/Freetvbox-Installer-Mac-Intel.dmg)                 |
-| Windows 10 or 11                     | [Freetvbox-Installer-Windows.exe](https://github.com/furey/freetvbox/releases/latest/download/Freetvbox-Installer-Windows.exe)                     |
+| Computer                             | Download                                                                                                                                                          |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mac with Apple silicon (M1 or later) | [Freetvbox-Installer-1.0.12-Mac-Apple-silicon.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.12/Freetvbox-Installer-1.0.12-Mac-Apple-silicon.dmg) |
+| Mac with an Intel processor          | [Freetvbox-Installer-1.0.12-Mac-Intel.dmg](https://github.com/furey/freetvbox/releases/download/v1.0.12/Freetvbox-Installer-1.0.12-Mac-Intel.dmg)                 |
+| Windows 10 or 11                     | [Freetvbox-Installer-1.0.12-Windows.exe](https://github.com/furey/freetvbox/releases/download/v1.0.12/Freetvbox-Installer-1.0.12-Windows.exe)                     |
 
 If you're not sure which Mac you have, choose Apple menu › **About This Mac**. It lists a **Chip** if it's Apple silicon, or a **Processor** if it's Intel.
 
@@ -95,7 +95,7 @@ This video shows the whole install on the command line, with the wait of about 2
 
 <FilmPlayer name="install-cli" label="Install Freetvbox on the command line" />
 
-When it asks for the IP address, type the one from the top right of the TV. It may then ask for your computer's password, or for a **Yes** in Windows, to make a [temporary network change](/service-mode#find-the-box).
+When it asks for the IP address, type the one from the top right of the TV. If the TV is black, type `find` instead. It may then ask for your computer's password, or for a **Yes** in Windows, to make a [temporary network change](/service-mode#find-the-box).
 
 On Linux you'll need a 64-bit system such as Ubuntu, Debian, Fedora, Arch or the 64-bit Raspberry Pi OS, but not Alpine Linux. Some work and school PCs block PowerShell, and then you'll have to use another computer.
 
@@ -123,7 +123,7 @@ The box only lets the installer in while it's in Service Mode, a test mode that 
 
 1. Switch the box off at the wall, then on again.
 2. Wait for "Welcome to Fetch" on the TV. The 14 seconds start here.
-3. On the Fetch remote, press Up, Down, Left, Right, `6`, `9`, `1`, `5`, then Red ●.
+3. On the Fetch remote, press Up, Down, Left, Right on the ring around OK, then `6`, `9`, `1`, `5` and Red ●.
 4. Wait for the box to restart. The TV shows the Service Mode screen, which is in Chinese.
 
 ![The Service Mode page of the installer, with the keys for a remote that has number keys](/installer/installer-service-mode.png)
@@ -139,13 +139,17 @@ The box only lets the installer in while it's in Service Mode, a test mode that 
 > 3. Cover the remote again and press 123 to leave number mode.
 > 4. Uncover the remote and press Red ●.
 
-You'll know within a few seconds of the last key, because the box restarts by itself. If it doesn't, the keys didn't work, so switch the box off and on and have another go. It often takes a few tries. There's more help on the [Service Mode](/service-mode) page.
+You'll know within a few seconds of the last key, because the box restarts by itself. If it doesn't, the keys didn't work, so switch the box off and on and have another go. It often takes a few tries.
+
+If the TV goes black after the keys and stays that way, carry on to the next step. It usually means the box is in Service Mode and not dead. If the installer then can't find it, unplug the HDMI cable from the box, switch the box off and on at the wall, wait a minute and search again. There's more help on the [Service Mode](/service-mode) page.
 
 ### 3. Install Freetvbox
 
 1. In the installer, click **Find the box**.
 2. Type the IP address from the top right of the TV and click **Connect**. If the installer lists your box instead, choose it and click **Continue**.
-3. If you see "Let the installer reach the box", click **Continue**, then type your Mac password, or click **Yes** in Windows. The installer needs this to [reach the box](/service-mode#find-the-box).
+   If the TV is black or shows no IP address, click **Find it for me** instead.
+
+3. If you see "Let the installer reach the box" or "Let the installer find the box", click **Continue**, then type your Mac password, or click **Yes** in Windows. The installer needs this to [reach the box](/service-mode#find-the-box).
 
    ![The "Let the installer reach the box" window on a Mac, with Continue and Cancel](/installer/installer-network-change.png)
 
@@ -247,4 +251,4 @@ There are [options for these](/building#installer-options), and a way to [instal
 
 ## Box checks
 
-Freetvbox is tested on factory version `1.0.1832`. If your box has another one, the installer checks it over and gives Freetvbox a trial start. If it can't start and record TV, the box goes back to Service Mode with the Fetch software, and your Fetch recordings aren't touched. On anything that isn't a Fetch Mighty, the installer stops before it changes a thing.
+Freetvbox is tested on factory version `1.0.1832`. If your box has another one, the installer checks it over and gives Freetvbox a trial start. If it can't start, record and play TV, the box goes back to Service Mode with the Fetch software, and your Fetch recordings aren't touched. On anything that isn't a Fetch Mighty, the installer stops before it changes a thing.

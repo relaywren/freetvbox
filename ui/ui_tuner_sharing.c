@@ -9,46 +9,50 @@
 #define TYPE_GAP ui_px(20)
 
 static const char *const off_note = "Plex and Jellyfin can then show live TV from this box on your "
-  "home network. One app can watch one channel at a time. The TV and your recordings always come "
-  "first.";
-static const char *const on_note = "One app can watch one channel at a time. If the TV or a "
-  "recording needs the tuner, live TV in the app stops.";
+  "home network. The TV and your recordings always come first.";
+static const char *const on_note = "If the TV or a recording needs a tuner, a channel in Plex or "
+  "Jellyfin stops.";
 
 static lv_obj_t *prompt;
 static lv_obj_t *address_label;
 static lv_obj_t *type_label;
 static lv_obj_t *note;
 static lv_obj_t *in_use;
-static int top;
+static int off_top;
+static int on_top;
 
 static lv_obj_t *build_line(lv_obj_t *page, const lv_font_t *font, uint32_t colour);
 static int place_below(lv_obj_t *line, int y, int gap);
 static void set_shown(lv_obj_t *object, int shown);
 
-void ui_tuner_sharing_create(lv_obj_t *page, int note_y) {
-  top = note_y;
+void ui_tuner_sharing_create(lv_obj_t *page, int off_y, int on_y) {
+  off_top = off_y;
+  on_top = on_y;
   prompt = build_line(page, ui_fonts.body, COLOUR_TEXT_2);
   lv_label_set_text(prompt, "Type this address in Plex or Jellyfin:");
   address_label = ui_text(page, ui_fonts.section, COLOUR_TEXT_1, "");
   type_label = ui_text(page, ui_fonts.meta, COLOUR_TEXT_3, "Tuner type: HDHomeRun");
   note = build_line(page, ui_fonts.body, COLOUR_TEXT_2);
   in_use = build_line(page, ui_fonts.body, COLOUR_TEXT_1);
-  ui_tuner_sharing_show(0, "", "");
+  ui_tuner_sharing_show(&(struct ui_tuner_sharing){0, "", ""});
 }
 
-void ui_tuner_sharing_show(int on, const char *address, const char *watching) {
-  const int connected = on && address[0];
-  const int used = on && watching[0];
+void ui_tuner_sharing_show(const struct ui_tuner_sharing *sharing) {
+  const int on = sharing->on;
+  const int connected = on && sharing->address[0];
+  const int used = on && sharing->watching[0];
   set_shown(prompt, connected);
   set_shown(address_label, on);
   set_shown(type_label, connected);
   set_shown(note, !used);
   set_shown(in_use, used);
-  lv_label_set_text(address_label, connected ? address : "Not connected");
+  lv_label_set_text(address_label, connected ? sharing->address : "Not connected");
   lv_obj_set_style_text_font(address_label, connected ? ui_fonts.title : ui_fonts.section, 0);
-  lv_label_set_text_fmt(in_use, "In use now: %s", watching);
+  char now[UI_LONG_TEXT + sizeof "In use now: "];
+  snprintf(now, sizeof now, "In use now: %s", sharing->watching);
+  ui_set_wrapped_text(in_use, now);
   ui_set_wrapped_text(note, on ? on_note : off_note);
-  int y = top;
+  int y = on ? on_top : off_top;
   if (connected) y = place_below(prompt, y, LINE_GAP);
   if (on) {
     y = place_below(address_label, y, NOTE_GAP);

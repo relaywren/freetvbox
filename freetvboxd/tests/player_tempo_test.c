@@ -2,6 +2,7 @@
 #include <unistd.h>
 #define usleep fake_sleep
 static int fake_sleep(unsigned microseconds);
+#include "maker_pretend.h"
 #include "player.c"
 #include "vendor_player.c"
 
@@ -114,7 +115,32 @@ int library_channel_radio(const char *uuid) {
   return !strcmp(uuid, "stream-1") && stream_is_radio;
 }
 
+static void put_licences(word value) {
+  memcpy(gSettopParams + maker_place_usual(MAKER_AC3_LICENCE), &value, sizeof value);
+  memcpy(gSettopParams + maker_place_usual(MAKER_DDP_LICENCE), &value, sizeof value);
+}
+
+static void test_dolby_on_another_library(void) {
+  put_licences(0);
+  maker_pretend_state(MAKER_AC3_LICENCE, MAKER_UNSURE);
+  maker_pretend_state(MAKER_DDP_LICENCE, MAKER_UNSURE);
+  enable_dolby_decode();
+  expect(maker_word(MAKER_AC3_LICENCE) == 1 && maker_word(MAKER_DDP_LICENCE) == 1,
+    "unsure licence places are written as before");
+  put_licences(7);
+  enable_dolby_decode();
+  expect(maker_word(MAKER_AC3_LICENCE) == 1, "another value at the known place is written too");
+  put_licences(0);
+  maker_pretend_feature(MAKER_DOLBY_SOUND, 0);
+  enable_dolby_decode();
+  expect(maker_word(MAKER_AC3_LICENCE) == 0, "nothing is written with the feature off");
+  maker_pretend_feature(MAKER_DOLBY_SOUND, 1);
+  maker_pretend_state(MAKER_AC3_LICENCE, MAKER_CONFIRMED);
+  maker_pretend_state(MAKER_DDP_LICENCE, MAKER_CONFIRMED);
+}
+
 int main(void) {
+  test_dolby_on_another_library();
   test_quick_changes();
   test_joined_presses();
   test_resume_point();
@@ -560,7 +586,7 @@ static void begin(void) {
   box.clock = 1;
   box.running = 1;
   const uint32_t decoder = 1;
-  memcpy(gSettopParams + SETTOP_AUDIO_DECODER, &decoder, sizeof decoder);
+  memcpy(gSettopParams + maker_place_usual(MAKER_AUDIO_DECODER), &decoder, sizeof decoder);
   current.media = PLAYER_RECORDING;
   current.position_trusted = 1;
   current.request = requested;

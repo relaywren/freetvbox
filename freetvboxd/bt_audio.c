@@ -10,6 +10,7 @@
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
+#include "bsa_sizes.h"
 #include "bt_audio.h"
 #include "bt_bsa.h"
 #include "bt_service.h"
@@ -156,6 +157,10 @@ static int switch_on(void) {
 
 static int ensure_enabled(void) {
   if (audio.enabled) return 0;
+  if (!bsa_sizes_fit(BSA_PART_SOUND)) {
+    set_result("enable_failed request_size");
+    return 1;
+  }
   static struct bsa_av_enable enable;
   BSA_AvEnableInit(&enable);
   enable.sec_mask = BSA_SEC_AUTHENTICATE | BSA_SEC_ENCRYPT;

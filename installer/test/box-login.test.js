@@ -8,6 +8,7 @@ import {startTelnetServer} from './telnet-server-fixture.js'
 process.env.FREETVBOX_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'freetvbox-login-'))
 const {boxDirectory, knownBoxes, loadBoxState, saveBoxState} = await import('../src/state.js')
 const {ensureSshKey} = await import('../src/ssh-key.js')
+const {knownHostsFileFor} = await import('../src/ssh.js')
 const {connectToBox} = await import('../src/install.js')
 const {openShell} = await import('../src/telnet.js')
 const {freetvboxdStatus} = await import('../src/discover.js')
@@ -124,4 +125,38 @@ test('/status with a path as its MAC address gives no MAC address', async (conte
 test('a stray file between the box folders does not stop the command', async () => {
   fs.writeFileSync(path.join(process.env.FREETVBOX_HOME, 'boxes', '.DS_Store'), 'x')
   assert.deepEqual((await knownBoxes()).map(({mac}) => mac).sort(), [FIRST.mac, SECOND.mac])
+})
+
+const openSilent = async ({host, seen = null}) => {
+  const tried = []
+  const shell = {kind: 'ssh'}
+  const connected = await connectToBox({host, status: async () => null, readMac: async () => seen,
+    tidy: async () => {}, remember: async () => {},
+    openSsh: async ({keyFile}) => {
+      tried.push(keyFile)
+      return shell
+    },
+    openTelnet: async () => { throw Object.assign(new Error('refused'), {code: 'connect'}) }})
+    .catch(() => null)
+  return {connected: connected === shell, tried}
+}
+
+test('a box whose TV program is down opens over SSH with its saved key', async () => {
+  const wifiMac = 'bc:14:ef:00:00:01'
+  await saveBoxState({mac: SECOND.mac, state: {...SECOND, wifiMac}})
+  const first = await ensureSshKey({mac: FIRST.mac})
+  const second = await ensureSshKey({mac: SECOND.mac})
+  const publicKey = fs.readFileSync(`${first}.pub`, 'utf8').split(' ').slice(0, 2).join(' ')
+  fs.writeFileSync(knownHostsFileFor(first), `192.168.1.40 ${publicKey}\n`)
+  assert.deepEqual(await openSilent({host: '192.168.1.41', seen: SECOND.mac}),
+    {connected: true, tried: [second]})
+  assert.deepEqual(await openSilent({host: '192.168.1.41', seen: wifiMac}),
+    {connected: true, tried: [second]})
+  assert.deepEqual(await openSilent({host: '192.168.1.40'}), {connected: true, tried: [first]})
+})
+
+test('a silent device that is not a saved box gets no SSH key', async () => {
+  assert.deepEqual(await openSilent({host: '192.168.1.99'}), {connected: false, tried: []})
+  assert.deepEqual(await openSilent({host: '192.168.1.40', seen: 'aa:bb:cc:dd:ee:ff'}),
+    {connected: false, tried: []})
 })

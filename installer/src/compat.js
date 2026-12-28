@@ -19,13 +19,14 @@ export const checkIdentity = (identity) => {
   return {ok: problems.length === 0, problems}
 }
 
-export const decideInstall = ({identity, firmwareKnown, strict, symbols, accepted}) => {
+export const decideInstall = ({identity, firmwareKnown, strict, symbols, accepted, library,
+  isInstalled}) => {
   if (!identity.ok) return stop('identity')
   if (firmwareKnown) return {verdict: 'install'}
   if (strict) return stop('strict')
   if (accepted) return {verdict: 'install-untested'}
-  if (!symbols) return stop('symbols-unchecked')
-  if (symbols.missing.length) return stop('symbols')
+  if (symbols?.missing.length) return stop('symbols')
+  if (library?.mismatch && !isInstalled) return stop('library')
   return {verdict: 'install-trial'}
 }
 
@@ -40,14 +41,14 @@ export const trialRecordingProblem = (recording) => {
 export const trialFailureMessage = ({factoryVersion, cause}) =>
   `Freetvbox did not work on this box version (factory version ${factoryVersion}): ${cause}`
 
-export const stopReason = ({decision, identityCheck, symbols}) => {
+export const stopReason = ({decision, identity, identityCheck, symbols}) => {
   const reasons = {
     identity: () => `Freetvbox cannot use this box: ${identityCheck.problems
       .map(({field, expected, found}) => `${field} is ${found ?? 'unreadable'}, not ${expected}`)
       .join('; ')}.`,
     strict: () => 'This factory version is untested, and --strict allows tested versions only.',
-    'symbols-unchecked': () => 'The library check could not run, so this untested factory ' +
-      'version cannot be accepted.',
+    library: () => 'Freetvbox doesn\'t work with the TV software on this box (factory version ' +
+      `${identity?.factoryVersion ?? 'unknown'}).`,
     symbols: () => `The box libraries lack ${symbols.missing.length} functions Freetvbox uses ` +
       `(first: ${describeMissing(symbols.missing[0])}).`,
   }
@@ -102,7 +103,7 @@ export const parseIdentity = ({modelLine, compatible, familyIdOctal, boltTag, et
   tuners,
 })
 
-export const buildFingerprint = ({identity, hashes, symbols, installerBuilt,
+export const buildFingerprint = ({identity, hashes, symbols, library, installerBuilt,
   collected = new Date().toISOString()}) => ({
   collected,
   installer: installerBuilt || null,
@@ -110,6 +111,7 @@ export const buildFingerprint = ({identity, hashes, symbols, installerBuilt,
   files: hashes,
   libraries: symbols ? {checked: Object.keys(symbols.libraries).length,
     missing: symbols.missing.map(describeMissing)} : null,
+  libraryCheck: library || null,
 })
 
 export const sameFiles = (a, b) => Boolean(a && b) &&

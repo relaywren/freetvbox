@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {otherFrequenciesFirst} from '../src/tvheadend.js'
 import {scanUntilDone, settleMuxes, ensureNetwork, assertChannelsComplete, STREAM_WAIT_SECONDS,
   waitForNumbers}
   from '../src/tvheadend.js'
@@ -262,4 +263,14 @@ test('channels that never get a number end the wait after two more reads', async
   const client = numberedClient({numberAfterScans: 9})
   assert.equal(await waitForNumbers({client, networkUuid: 'n', waitMs: 5, pollMs: 1}), 1)
   assert.equal(client.state.scans, 2)
+})
+
+test('the channel change uses another frequency first', async () => {
+  const services = [['a', 1], ['b', 1], ['c', 2], ['d', 2], ['e', 3]]
+    .map(([channel, frequency]) => ({channel: [channel], multiplex_uuid: frequency}))
+  const [channel, ...others] = ['a', 'b', 'c', 'd', 'e'].map((uuid) => ({uuid}))
+  const order = async (client) => (await otherFrequenciesFirst({client, channel, others}))
+    .map(({uuid}) => uuid).join('')
+  assert.equal(await order({call: async () => ({entries: services})}), 'cebd')
+  assert.equal(await order({call: async () => { throw new Error('gone') }}), 'bcde')
 })

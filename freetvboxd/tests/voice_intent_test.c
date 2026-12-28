@@ -127,6 +127,7 @@ static const struct corpus_case written_phrases[] = {
   {"games", VOICE_INTENT_OPEN, UI_PLACE_GAMES},
   {"open games", VOICE_INTENT_OPEN, UI_PLACE_GAMES},
   {"show games in the menu", VOICE_INTENT_OPEN, UI_PLACE_GAMES_MENU},
+  {"IP address", VOICE_INTENT_OPEN, UI_PLACE_IP_ADDRESS},
   {"network symbol", VOICE_INTENT_OPEN, UI_PLACE_NETWORK_SYMBOL},
   {"Always show network symbol.", VOICE_INTENT_OPEN, UI_PLACE_NETWORK_SYMBOL},
   {"Wi-Fi icon", VOICE_INTENT_OPEN, UI_PLACE_NETWORK_SYMBOL},

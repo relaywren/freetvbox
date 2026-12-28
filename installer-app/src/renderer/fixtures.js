@@ -1,4 +1,5 @@
-import {CONNECTING, reachFailure, secondAddressQuestion}
+import {CONNECTING, findQuestion, LOOKING, reachFailure, secondAddressQuestion,
+  SEVERAL_BOXES}
   from '../../../installer/src/reach-words.js'
 import {answersFor} from '../../../installer/src/source-choice.js'
 import {cameBackOf} from '../../../installer/src/came-back.js'
@@ -100,7 +101,7 @@ const driveScreen = {screen: 'empty-drive', steps: DRIVE_STEPS, step: 3, version
 const driveProgress = {screen: 'progress', steps: DRIVE_STEPS, step: 3, version, action: 'drive'}
 
 const driveRefused = ({title, text}) => ({screen: 'find-the-box', steps: installSteps, step: 2,
-  version, searching: false, boxes: [{...serviceModeBox, problem: 'Hard drive isn’t empty'}],
+  version, searching: false, boxes: [{...serviceModeBox, problem: 'Can’t use this hard drive'}],
   chosen: serviceModeBox.host,
   notice: {kind: 'error', title, text, hasGuide: true}})
 
@@ -114,9 +115,19 @@ const findScreen = {
 const questionOn = (platform) => ({...findScreen, checking: true, reaching: 'connecting',
   prompt: {id: 4, kind: 'confirm', ...secondAddressQuestion(platform)}})
 
-const reachFailed = (reason, kind = 'error') => {
-  const {message, advice} = describeFailure(reachFailure({reason, host: serviceModeAddress}))
-  return {...findScreen, addressNotice: {kind, title: message, text: advice}}
+const cardInWay = {name: 'Ethernet', address: '10.0.0.5', netmask: '255.255.255.0',
+  platform: 'win32'}
+
+const reachFailed = (reason, kind = 'error', details = {}) => {
+  const {message, advice} = describeFailure(
+    reachFailure({...details, reason, host: serviceModeAddress}))
+  return {...findScreen, addressNotice: {kind, title: message, text: advice, hasLog: kind === 'error'}}
+}
+
+const hiddenFailed = (reason, kind = 'error', details = {}) => {
+  const {message, advice} = describeFailure(reachFailure({...details, reason, isHidden: true}))
+  return {...findScreen, address: '', isNearby: true, hiddenNotice: {kind, title: message, hasLog: kind === 'error',
+    text: advice.replace('Click Connect', 'Click Find it for me')}}
 }
 
 const sameBox = {...installedBox, version, action: 'repair'}
@@ -177,6 +188,21 @@ export const fixtures = {
   'find-searching': {...findScreen, address: '', searching: true},
   'find-nothing': {...findScreen, address: '', platform: 'darwin'},
   'reach-nearby': {...findScreen, address: '', isNearby: true},
+  'hidden-question': {...findScreen, address: '', isNearby: true, checking: true, isFinding: true,
+    reaching: 'connecting', prompt: {id: 5, kind: 'confirm', ...findQuestion('win32')}},
+  'hidden-looking': {...findScreen, address: '', isNearby: true, checking: true, isFinding: true,
+    reaching: 'connecting', connecting: LOOKING},
+  'hidden-no-reply': hiddenFailed('hidden-no-reply'),
+  'hidden-not-here': {...hiddenFailed('hidden-not-here'), isNearby: false},
+  'hidden-in-use': hiddenFailed('address-in-use'),
+  'hidden-vpn': hiddenFailed('vpn'),
+  'hidden-wide': hiddenFailed('wide-network', 'error', cardInWay),
+  'hidden-own-address': hiddenFailed('own-address', 'error', {...cardInWay, address: '10.0.0.88'}),
+  'hidden-cancelled': hiddenFailed('cancelled', 'plain'),
+  'hidden-two-boxes': {...findScreen, address: '', chosen: '192.168.1.57', boxes: [
+    {...serviceModeBox, host: '192.168.1.57', mac: '0c:56:5c:00:1a:2b'},
+    {...serviceModeBox, host: '192.168.1.58', mac: '0c:56:5c:00:3c:4d'}],
+  notice: {kind: 'plain', title: SEVERAL_BOXES.message, text: SEVERAL_BOXES.advice}},
   'reach-another': {...findScreen, address: '', boxes: [serviceModeBox, installedBox], chosen: serviceModeBox.host,
     isAddressOpen: true},
   'reach-leftover': {...findScreen, address: '', boxes: [serviceModeBox],
@@ -196,6 +222,9 @@ export const fixtures = {
   'reach-not-here': reachFailed('not-here'),
   'reach-no-lease': reachFailed('no-lease'),
   'reach-overlaps': reachFailed('overlaps'),
+  'reach-own-address': reachFailed('own-address', 'error', {...cardInWay, address: '10.0.0.77'}),
+  'reach-other-card': reachFailed('other-card', 'error', {...cardInWay, isConnected: true}),
+  'reach-address-taken': reachFailed('address-taken', 'error', cardInWay),
   'reach-refused': reachFailed('refused'),
   confirm: confirmScreen,
   'confirm-two-installs': {...confirmScreen, sources: twoInstalls},
@@ -229,10 +258,12 @@ export const fixtures = {
     drive: {...driveScreen.drive, name: 'WDC WD20EURX-64H, 2 TB', isBig: true}},
   'empty-drive-unfinished': {...driveScreen, driveTicked: false,
     drive: {...driveScreen.drive, isUnfinished: true}},
-  'drive-not-empty': driveRefused({title: 'The hard drive in this box isn\'t empty.',
-    text: 'Freetvbox never erases a drive with something on it. If it\'s an ' +
-      'old drive, keep what you want from it, then erase it on a computer. If it\'s the drive ' +
-      'that came with the box, don\'t erase it.'}),
+  'drive-not-empty': driveRefused({title: 'The hard drive in this box isn\'t empty, and the ' +
+    'installer can\'t use it as it is.',
+    text: 'Freetvbox never erases a drive with something on it. If it\'s the drive that came ' +
+      'with the box, don\'t wipe it: start a discussion on GitHub. If it\'s another drive, keep ' +
+      'what you want from it, then wipe all of it on a computer. A quick format or deleted ' +
+      'partitions leave old data behind, so they aren\'t enough.'}),
   'drive-progress': {...driveProgress, running: true, phases: drivePhases.map((title, index) =>
     ({title, status: ['done', 'running', 'waiting'][index]}))},
   'drive-failed': {...driveProgress, failed: true, phases: drivePhases.map((title, index) =>
@@ -343,6 +374,10 @@ export const fixtures = {
   installed: {
     screen: 'installed', steps: installedSteps, step: 2, version,
     box: installedBox, chosen: 'keep', boxFacts
+  },
+  'installed-silent': {
+    screen: 'installed', steps: installedSteps, step: 2, version,
+    box: {...installedBox, isSilent: true}, chosen: 'keep', boxFacts
   },
   'installed-reading': {
     screen: 'installed', steps: installedSteps, step: 2, version, checking: true,

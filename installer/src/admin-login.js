@@ -14,16 +14,23 @@ export const readAdminPassword = async ({shell, seconds = 0, pauseMs = 2000}) =>
   }
 }
 
-export const boxAdminPassword = async ({shell, mac, seconds = 0, pauseMs}) => {
+export const LOGIN_FROM_BOX = 'the password file on the box'
+export const LOGIN_FROM_COMPUTER = 'the copy saved on this computer'
+
+export const boxAdminPassword = async (options) => (await boxAdminLogin(options)).password
+
+export const boxAdminLogin = async ({shell, mac, seconds = 0, pauseMs}) => {
   const fromBox = await readAdminPassword({shell, seconds, pauseMs})
   const saved = await loadBoxState(mac) || {}
   if (fromBox) {
     if (saved.tvheadendPassword !== fromBox) {
       await saveBoxState({mac, state: {...saved, mac, tvheadendPassword: fromBox}})
     }
-    return fromBox
+    return {password: fromBox, loginSource: LOGIN_FROM_BOX}
   }
-  if (saved.tvheadendPassword) return saved.tvheadendPassword
+  if (saved.tvheadendPassword) {
+    return {password: saved.tvheadendPassword, loginSource: LOGIN_FROM_COMPUTER}
+  }
   throw withAdvice(new Error('The box has no TVHeadend login yet.'),
     'Run "freetvbox install" from this computer to update the box, then try again.')
 }

@@ -1,6 +1,7 @@
 import {readDynamicSymbols, definedSymbols} from './elf.js'
 import {checkIdentity, decideInstall, librariesToCheck, missingSymbols, parseIdentity,
   buildFingerprint, sameFiles} from './compat.js'
+import {runLibraryCheck} from './library-check.js'
 import {loadBoxState, saveBoxFile, saveBoxState} from './state.js'
 
 export const FINGERPRINT_FILE = 'fingerprint.json'
@@ -13,16 +14,30 @@ export const assessCompatibility = async ({shell, facts, ui, compat, options = {
   const accepted = !firmwareKnown && saved?.firmware === 'untested' &&
     sameFiles(saved.untestedFiles, facts.hashes)
   const needsSymbols = identityCheck.ok && !firmwareKnown && !options.strict && !accepted
-  const symbols = (needsSymbols || options.checkLibraries) && compat?.required
+  const isTrialAsked = process.env.FREETVBOX_TRIAL === '1'
+  const checksLibraries = needsSymbols || options.checkLibraries || isTrialAsked
+  const symbols = checksLibraries && compat?.required
     ? await ui.step('Check the box libraries have every function Freetvbox uses',
-      () => checkLibrariesOnBox({shell, required: compat.required}))
+      () => symbolsOrNothing({shell, ui, required: compat.required}))
     : null
+  const library = checksLibraries
+    ? await ui.step('Check the box libraries keep their settings in place',
+      () => runLibraryCheck({shell, program: compat?.libraryCheck}))
+    : null
+  if (library && !library.ran) ui.info?.(`Library check: ${library.reason}. The trial start will ` +
+    'show if Freetvbox works.')
   const decision = decideInstall({identity: identityCheck, firmwareKnown, strict: options.strict,
-    symbols, accepted})
-  const fingerprint = buildFingerprint({identity, hashes: facts.hashes, symbols,
+    symbols, accepted, library, isInstalled: Boolean(facts.installed)})
+  const fingerprint = buildFingerprint({identity, hashes: facts.hashes, symbols, library,
     installerBuilt: compat?.built})
-  return {decision, identity, identityCheck, firmwareKnown, accepted, symbols, fingerprint}
+  return {decision, identity, identityCheck, firmwareKnown, accepted, symbols, library, fingerprint}
 }
+
+const symbolsOrNothing = ({shell, ui, required}) => checkLibrariesOnBox({shell, required})
+  .catch((error) => {
+    ui.info?.(`The list of functions could not be read: ${error.message}`)
+    return null
+  })
 
 export const saveTrialResult = async ({mac, fingerprint, trial}) => {
   const file = await saveBoxFile({mac, name: FINGERPRINT_FILE,

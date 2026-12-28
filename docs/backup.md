@@ -28,6 +28,7 @@ The file has no passwords or PINs in it, but it does list the shows you record, 
 | [Your streams](/your-streams), but not their logos     | Picture resolution                   |
 | Remote buttons, and the keys of a remote you've set up | Paired phones, computers and AI apps |
 |                                                        | Away from home sign-in               |
+|                                                        | Fixed IP addresses                   |
 
 ## Restore a backup
 
@@ -63,4 +64,5 @@ These aren't in the backup, so you may have to do them again:
 - set your PIN and [parental controls](/parental-controls)
 - pair your phones and computers
 - pair the [Fetch Bluetooth remote](/remotes#fetch-bluetooth-remote)
+- set a [fixed IP address](/settings#fixed-ip-address)
 - turn on [Away from home](/away-from-home) and sign in

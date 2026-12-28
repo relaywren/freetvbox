@@ -495,7 +495,8 @@ static int name_refused(const struct mcp_tool *tool, struct mcp_call *call, cons
 static int never_for_agents(const char *name) {
   static const char *const names[] = {
     "keep_deleted_recordings", "auto_delete_watched", "make_room_for_recordings", "keep_episodes",
-    "share_tuners", "dlna_sharing", "app_login", "away_from_home", "developer_access",
+    "share_tuners", "share_tuner_count", "dlna_sharing", "app_login", "away_from_home",
+    "developer_access",
     "agent_access", "agent_delete", "auto_update", "tv_control", "tv_remote", "follow_tv_standby",
     "standby_after_minutes", "voice_search", "netflix_button", "apps_button", "live_pause_hours",
   };

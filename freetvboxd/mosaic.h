@@ -30,6 +30,7 @@ int mosaic_sound_lost(void);
 void mosaic_silence(void);
 void mosaic_tear_down(void);
 int mosaic_restore_main_decoder(void);
+void mosaic_maker_places(uint32_t places[2]);
 int mosaic_main_decoder_status(void *status);
 struct picture_facts mosaic_main_decoder_picture(void);
 int mosaic_is_open(void);

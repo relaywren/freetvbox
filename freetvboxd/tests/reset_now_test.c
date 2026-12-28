@@ -113,6 +113,7 @@ static void test_reports_a_failed_save(void) {
   expect(reset_now() == UI_RESET_STARTED, "the save runs on its own thread");
   while (reset_now_answer() == UI_RESET_STARTED) usleep(1000);
   expect(reset_now_answer() == UI_RESET_FAILED, "a failed save is reported");
+  expect(step_at("forget fixed address") < 0, "a failed save keeps the fixed address");
   expect(step_at("forget computers") < 0 && step_at("restart") < 0,
     "a failed save changes nothing");
   expect(!reset_now_waiting(), "a failed save holds no update back");
@@ -133,6 +134,7 @@ static void test_starts_off_the_ui_thread(void) {
   expect(!worked_on_ui_thread, "no step runs on the UI thread");
   expect(reset_now_answer() == UI_RESET_STARTED, "no failure is reported");
   expect(step_at("request") == 0, "the request is saved first");
+  expect(step_at("forget fixed address") > 0, "the fixed address is forgotten");
   expect(step_at("revoke") > 0 && step_at("revoke") < step_at("remove login"),
     "the new admin password is saved before TVHeadend gets it");
   expect(step_at("wait for sign-out") > step_at("sign out"), "waits for the sign-out");
@@ -210,6 +212,10 @@ int updates_installing(void) {
 int box_restart(void) {
   note("restart");
   return 0;
+}
+
+void fixed_address_forget(void) {
+  note("forget fixed address");
 }
 
 static void note(const char *step) {

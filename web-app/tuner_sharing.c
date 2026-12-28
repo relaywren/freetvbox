@@ -5,6 +5,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include "../freetvboxd/cjson/cJSON.h"
+#include "../freetvboxd/tuner_sharing.h"
 #include "guide_api.h"
 #include "live_relay.h"
 #include "media.h"
@@ -15,7 +16,6 @@
 #define STREAM_SUFFIX ".ts"
 #define MODEL "Freetvbox"
 #define FIRMWARE_VERSION "1"
-#define SHARED_STREAMS 1
 #define CHANNEL_LIMIT 200
 #define UUID_HEX 32
 #define NAME_LIMIT 128
@@ -25,6 +25,7 @@
 struct sharing {
   int on;
   int allowed;
+  int tuners;
   char name[NAME_LIMIT];
   char device_id[16];
 };
@@ -46,8 +47,10 @@ static int reply_device(int client, const struct http_request *request,
   const struct sharing *sharing);
 static int reply_lineup(int client, const struct http_request *request);
 static int reply_lineup_status(int client);
-static int reply_stream(int client, const struct http_request *request);
-static int still_allowed(unsigned peer);
+static int reply_stream(int client, const struct http_request *request,
+  const struct sharing *sharing);
+static int tuners_now(unsigned peer);
+static int tuners_in(const cJSON *json);
 static int read_shared_channels(struct shared_channels *shared);
 static void add_listed(cJSON *left_out, const cJSON *list);
 static int listed(const cJSON *uuids, const char *uuid);
@@ -82,7 +85,7 @@ static int answer(int client, const struct http_request *request, const struct s
   if (!strcmp(request->path, "/device.xml")) return reply_device(client, request, sharing);
   if (!strcmp(request->path, "/lineup.json")) return reply_lineup(client, request);
   if (!strcmp(request->path, "/lineup_status.json")) return reply_lineup_status(client);
-  return reply_stream(client, request);
+  return reply_stream(client, request, sharing);
 }
 
 static int known_path(const char *path) {
@@ -114,6 +117,7 @@ static int read_sharing(unsigned peer, struct sharing *sharing) {
   if (known) {
     sharing->on = cJSON_IsTrue(on);
     sharing->allowed = cJSON_IsTrue(cJSON_GetObjectItem(json, "allowed"));
+    sharing->tuners = tuners_in(json);
     snprintf(sharing->name, sizeof sharing->name, "%s", name->valuestring);
     snprintf(sharing->device_id, sizeof sharing->device_id, "%s", id->valuestring);
   }
@@ -137,7 +141,7 @@ static int reply_discover(int client, const struct http_request *request,
   cJSON_AddStringToObject(json, "DeviceAuth", "");
   cJSON_AddStringToObject(json, "BaseURL", base);
   cJSON_AddStringToObject(json, "LineupURL", lineup);
-  cJSON_AddNumberToObject(json, "TunerCount", SHARED_STREAMS);
+  cJSON_AddNumberToObject(json, "TunerCount", sharing->tuners);
   return reply_json(client, json);
 }
 
@@ -196,7 +200,8 @@ static int reply_lineup_status(int client) {
   return reply_json(client, json);
 }
 
-static int reply_stream(int client, const struct http_request *request) {
+static int reply_stream(int client, const struct http_request *request,
+  const struct sharing *sharing) {
   char uuid[UUID_HEX + 1];
   if (uuid_of_stream(request->path, uuid)) return refuse(client, 404, "No channel with that id");
   struct shared_channels shared;
@@ -211,13 +216,19 @@ static int reply_stream(int client, const struct http_request *request) {
   if (!name[0]) return refuse(client, 404, "No channel with that id");
   const int refused = media_parental_refusal(client, "channel", uuid);
   if (refused) return refused;
-  const struct live_relay_guest guest = {still_allowed, peer_of(client)};
+  const struct live_relay_guest guest = {tuners_now, peer_of(client), sharing->tuners};
   return live_relay_serve(client, uuid, name, &guest);
 }
 
-static int still_allowed(unsigned peer) {
+static int tuners_now(unsigned peer) {
   struct sharing sharing;
-  return !read_sharing(peer, &sharing) && sharing.on && sharing.allowed;
+  const int allowed = !read_sharing(peer, &sharing) && sharing.on && sharing.allowed;
+  return allowed ? sharing.tuners : 0;
+}
+
+static int tuners_in(const cJSON *json) {
+  const cJSON *tuners = cJSON_GetObjectItem(json, "tuners");
+  return cJSON_IsNumber(tuners) ? tuner_sharing_count(tuners->valueint) : TUNER_SHARING_DEFAULT;
 }
 
 static int read_shared_channels(struct shared_channels *shared) {

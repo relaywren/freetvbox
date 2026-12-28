@@ -1,14 +1,16 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import {createController, compareVersions, boxView} from '../src/controller.js'
 import {createFakeCore} from '../src/fake-core.js'
 import {reachBox} from '../../installer/src/reach.js'
+import {createRunLog} from '../../installer/src/run-log.js'
 import {goodBackup} from '../../installer/test/backup-fixtures.js'
 
-const makeController = ({env = {}, core} = {}) => {
+const makeController = ({env = {}, core, runLog} = {}) => {
   const events = []
   const copied = []
   const controller = createController({
@@ -16,9 +18,19 @@ const makeController = ({env = {}, core} = {}) => {
     appVersion: '0.108.0',
     platform: 'test',
     emit: (event) => events.push(event),
-    writeClipboard: (text) => copied.push(text)
+    writeClipboard: (text) => copied.push(text),
+    runLog
   })
   return {controller, events, copied}
+}
+
+const makeRunLog = (t) => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'freetvbox-app-runs-'))
+  t.after(() => rmSync(folder, {recursive: true, force: true}))
+  const runLog = createRunLog({folder, version: '0.108.0'})
+  runLog.start('app')
+  return {runLog, files: () => readdirSync(folder).sort()
+    .map((name) => readFileSync(path.join(folder, name), 'utf8'))}
 }
 
 const phaseStatuses = (events) => {
@@ -39,6 +51,27 @@ test('a typed address must be an IPv4 address that answers', async () => {
   assert.equal((await controller.connect({address: 'fetch.local'})).error, 'invalid-address')
   assert.equal((await controller.connect({address: '198.51.100.7'})).error, 'no-answer')
   assert.equal((await controller.connect({address: ' 192.0.2.44 '})).box.kind, 'service-mode')
+})
+
+test('a box whose TV program is down can be listed, typed and updated', async () => {
+  const silent = {host: '192.0.2.60', kind: 'installed', isSilent: true, mac: '02:00:00:00:00:60',
+    version: '0.101.0', addresses: [{host: '192.0.2.60', network: 'Wi-Fi'}]}
+  const fake = createFakeCore({env: {FREETVBOX_FAKE_STEP_MS: '0'}})
+  const {controller} = makeController({core: {...fake, findBoxes: async () => [silent],
+    probeHost: async ({host}) => host === silent.host ? silent : null}})
+  const {boxes: [listed]} = await controller.findBoxes()
+  assert.deepEqual([listed.kind, listed.action, listed.isSilent, listed.network],
+    ['installed', 'update', true, 'Wi-Fi'])
+  assert.equal((await controller.connect({address: silent.host})).box.action, 'update')
+  const {result} = await controller.run({host: silent.host, mac: silent.mac, action: 'update'})
+  assert.equal(result.address, silent.host)
+})
+
+test('the app finds boxes whose TV program is down in the search and at a typed address', async () => {
+  const {realCore} = await import('../src/core.js')
+  const {findEveryBox, probeEveryBox} = await import('../../installer/src/silent-box.js')
+  assert.equal(realCore.findBoxes, findEveryBox)
+  assert.equal(realCore.probeHost, probeEveryBox)
 })
 
 const connectToServiceMode = async ({env, answer = true}) => {
@@ -65,7 +98,7 @@ test('Cancel and each failure come back with a title and advice', async () => {
   assert.equal(stopped.reply.reason, 'cancelled')
   assert.deepEqual(stopped.reply.failure, {message: 'You cancelled, so nothing was changed on this computer.',
     advice: 'The installer needs the second network address to reach the box. Click Connect to try again.'})
-  for (const reason of ['cancelled', 'refused', 'unavailable', 'no-reply', 'no-lease', 'not-here',
+  for (const reason of ['cancelled', 'refused', 'unavailable', 'address-taken', 'no-reply', 'no-lease', 'not-here',
     'other-network']) {
     const {reply} = await connectToServiceMode({env: {FREETVBOX_FAKE_REACH_FAIL: reason}})
     assert.deepEqual([reply.error, reply.reason], ['not-reached', reason])
@@ -79,6 +112,34 @@ test('an address from last time is told at the start', async () => {
   const {controller} = makeController({env: {FREETVBOX_FAKE_LEFTOVER: '10.204.236.91'}})
   assert.deepEqual(await controller.leftoverAddress(), {address: '10.204.236.91'})
   assert.deepEqual(await makeController().controller.leftoverAddress(), {address: null})
+})
+
+const findHidden = async ({env, answer = true}) => {
+  const {controller, events} = makeController({env})
+  const finding = controller.findHidden()
+  while (!events.length) await new Promise((resolve) => setTimeout(resolve, 1))
+  assert.equal((await controller.reach({address: '10.1.2.3'})).error, 'already-reaching')
+  assert.equal(events[0].title, 'Let the installer find the box')
+  controller.answerPrompt({id: events[0].id, answer})
+  return finding
+}
+
+test('a black TV: one question, then each box at its home address with its MAC', async () => {
+  const views = ({boxes}) => boxes.map(({host, mac, action}) => [host, mac, action])
+  const first = ['192.0.2.40', '0c:56:5c:00:1a:2b', 'install']
+  assert.deepEqual(views(await findHidden({})), [first])
+  assert.deepEqual(views(await findHidden({env: {FREETVBOX_FAKE_HIDDEN: '2'}})),
+    [first, ['192.0.2.77', '0c:56:5c:00:3c:4d', 'install']])
+})
+
+test('a black TV: No, no reply and a refused prompt each name the button to click', async () => {
+  const no = await findHidden({answer: false})
+  assert.equal(no.reason, 'cancelled')
+  assert.match(no.failure.advice, /Click Find it for me to try again\./)
+  const silent = await findHidden({env: {FREETVBOX_FAKE_HIDDEN: '0'}})
+  assert.equal(silent.reason, 'hidden-no-reply')
+  const refused = await findHidden({env: {FREETVBOX_FAKE_REACH_FAIL: 'refused'}})
+  assert.equal(refused.reason, 'refused')
 })
 
 test('the search tells of a box that is near but not reachable', async () => {
@@ -242,15 +303,16 @@ test('an install against the fake box runs all 8 parts and returns the Done deta
   assert.ok(events.some(({type, kind}) => type === 'progress' && kind === 'signal-search'))
 })
 
-test('a failed install stops at its part with GUI advice, and Try again finishes it', async () => {
-  const {controller, events, copied} = makeController({env: {FREETVBOX_FAKE_FAIL: 'Find TV channels'}})
+test('a failed install stops at its part with GUI advice, and Try again finishes it', async (t) => {
+  const {runLog} = makeRunLog(t)
+  const {controller, events, copied} = makeController({runLog, env: {FREETVBOX_FAKE_FAIL: 'Find TV channels'}})
   const first = await installWith({controller})
   assert.deepEqual(first.error, {message: 'No TV signal on any frequency.',
     advice: 'Check that the aerial cable is in the RF IN socket on the back of the box. ' +
       'Then click Try again.'})
   assert.deepEqual(phaseStatuses(events).slice(0, 5), ['done', 'done', 'done', 'done', 'failed'])
   controller.details()
-  assert.match(copied[0], /Stopped: No TV signal on any frequency\./)
+  assert.match(copied[0], /Result: install: stopped: .*No TV signal on any frequency\. Total/)
   assert.match(copied[0], /✗ Find TV channels on each frequency/)
   const second = await controller.run({...SERVICE_BOX, action: 'install', answers: FRESH})
   assert.ok(second.result)
@@ -768,17 +830,18 @@ test('an uninstall that stops tells the reason of the box', async () => {
   assert.deepEqual([result.outcome, result.reason], ['stopped', 'A Fetch recording is missing.'])
 })
 
-test('the details for a bug report hide passwords', async () => {
+test('the details for a bug report hide passwords', async (t) => {
+  const {runLog} = makeRunLog(t)
   const core = {...createFakeCore({env: {FREETVBOX_FAKE_STEP_MS: '0'}}),
     install: async ({ui}) => {
       ui.info('wifi password=hunter2')
       throw new Error('Stopped on purpose.')
     }}
-  const {controller, copied} = makeController({core})
+  const {controller, copied} = makeController({core, runLog})
   await installWith({controller})
   controller.details()
   assert.doesNotMatch(copied[0], /hunter2/)
-  assert.match(copied[0], /^Freetvbox Installer 0\.108\.0 on test/)
+  assert.match(copied[0], /^Log file: .*-app\.log\nFreetvbox Installer 0\.108\.0\nComputer: /)
 })
 
 test('versions compare part by part', () => {
@@ -812,7 +875,7 @@ test('Done learns from the box that no remote is set up yet', async () => {
 test('the copied details keep the web app address that Done no longer shows', async () => {
   const {controller, copied} = makeController()
   await installWith({controller})
-  controller.details()
+  controller.details({hasResult: true})
   assert.match(copied[0], /Web app: http:\/\/192\.0\.2\.41\//)
 })
 
@@ -850,9 +913,10 @@ test('a drive with data is refused with a way to the guide', async () => {
   const {controller} = makeDriveController({FREETVBOX_FAKE_DRIVE: 'data'})
   const {error, drive} = await controller.checkBox({host: DRIVE_BOX.host})
   assert.equal(drive, undefined)
-  assert.equal(error.message, 'The hard drive in this box isn\'t empty.')
+  assert.equal(error.message, 'The hard drive in this box isn\'t empty, and the ' +
+    'installer can\'t use it as it is.')
   assert.equal(error.hasGuide, true)
-  assert.equal(error.boxProblem, 'Hard drive isn’t empty')
+  assert.equal(error.boxProblem, 'Can’t use this hard drive')
   assert.doesNotMatch(error.advice, /https:/)
 })
 
@@ -901,6 +965,37 @@ test('Cancel stops the connection at each stage, and the second address goes', a
   assert.deepEqual(await cancelAt('password'), {calls: ['add'], message: 'You cancelled, so nothing was changed on this computer.'})
   assert.deepEqual(await cancelAt('move'), {calls: ['add', 'remove'],
     message: 'You cancelled the connection. The network change is undone.'})
+})
+
+test('a failed search or connect is in the log of the run and offers it, a cancel does not', async (t) => {
+  const cancelled = Object.assign(new Error('x'), {code: 'cancelled', advice: 'y'})
+  const failed = Object.assign(new Error('x'), {code: 'hidden-no-reply', advice: 'y'})
+  const failWith = (error) => async ({trace}) => { trace('a line of the search'); throw error }
+  const {runLog, files} = makeRunLog(t)
+  const hasLogAfter = async (error) => {
+    const {controller} = makeController({runLog,
+      core: {findHiddenBoxes: failWith(error), reachBox: failWith(error)}})
+    return [(await controller.findHidden()).hasLog, (await controller.reach({address: '10.1.2.3'})).hasLog]
+  }
+  assert.deepEqual(await hasLogAfter(failed), [true, true])
+  assert.deepEqual(await hasLogAfter(cancelled), [false, false])
+  assert.equal(files().length, 1)
+  assert.equal(files()[0].match(/a line of the search\n.*(search|connect) ended after/g).length, 4)
+  assert.doesNotMatch(files()[0], /10\.1\.2\.3/)
+})
+
+test('a run has its search, its check, the choices, each step and its end', async (t) => {
+  const {runLog, files} = makeRunLog(t)
+  const {controller} = makeController({runLog})
+  await controller.findBoxes()
+  await installWith({controller})
+  assert.match(files()[0], /search of this network: service-mode, installed\n/)
+  assert.match(files()[0], /install started\n.*choices: source fresh/)
+  assert.match(files()[0], /✓ Restart the box/)
+  assert.match(files()[0], /Result: install: finished\. Total time: /)
+  assert.doesNotMatch(files()[0], /192\.0\.2\./)
+  await controller.findBoxes()
+  assert.equal(files().length, 2)
 })
 
 test('a second check of the same box waits for the first one', async () => {

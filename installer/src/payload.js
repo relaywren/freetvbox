@@ -42,6 +42,9 @@ export const loadPayload = async ({
   return payload
 }
 
+export const payloadVersion = async ({root = payloadRoot()} = {}) =>
+  JSON.parse(await fs.readFile(path.join(root, 'manifest.json'), 'utf8')).version
+
 export const decodeEmbeddedPayload = ({manifest, files}) => {
   requireCompletePayload(manifest)
   const payload = emptyPayload(manifest)
@@ -68,6 +71,7 @@ export const compatFiles = (payload) => {
   return {
     required: files['required-symbols.json']
       ? JSON.parse(files['required-symbols.json'].toString()) : null,
+    libraryCheck: files['library-check'] || null,
     built: payload?.manifest?.built || null,
   }
 }

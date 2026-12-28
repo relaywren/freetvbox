@@ -219,7 +219,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Network'
-              example: {kind: ethernet, ssid: '', rssi_dbm: 0, bars: 0, address: 192.168.0.10}
+              example: {kind: ethernet, ssid: '', rssi_dbm: 0, bars: 0, address: 192.168.0.10, ethernet: {address: 192.168.0.10, fixed: 192.168.0.10, uses_fixed: true}}
   /wifi/scan:
     get:
       tags: [Status]
@@ -1284,7 +1284,7 @@ paths:
       description: |
         Changes one or more settings. The body holds any of the writable names in `GET` (every name not in `read_only`). The box checks every value against the choices the TV offers and changes nothing when one is wrong. It then makes each change on the TV screen thread, the same way as the Settings screen, so the TV shows the new value at once. The reply is the full settings object.
 
-        `developer_access`, `agent_access`, `agent_delete`, `away_from_home`, `dlna_sharing`, `app_login`, `resolution`, `picture_rate`, `wifi`, `bluetooth` and `remote_learning` answer `403`: change them on the TV.
+        `developer_access`, `agent_access`, `agent_delete`, `away_from_home`, `dlna_sharing`, `app_login`, `resolution`, `picture_rate`, `wifi`, `ip_address`, `bluetooth` and `remote_learning` answer `403`: change them on the TV.
 
         Box-only route. The body is at most 8192 bytes. The web app relays it at `PATCH /api/v1/settings`.
       requestBody:
@@ -2126,7 +2126,7 @@ paths:
       tags: [Settings]
       operationId: getTunerSharing
       summary: May a device use the shared tuners
-      description: Query `?peer=<IPv4 address>`. Returns the `share_tuners` setting, whether that device is on the home network, and the name and id that media servers see. The web app calls it on each request from a media server. Box-only route.
+      description: Query `?peer=<IPv4 address>`. Returns the `share_tuners` setting, the `share_tuner_count` setting as `tuners`, whether that device is on the home network, and the name and id that media servers see. The web app calls it on each request from a media server. Box-only route.
       responses:
         '200':
           description: The answer.
@@ -2134,13 +2134,14 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [on, allowed, name, device_id]
+                required: [on, allowed, tuners, name, device_id]
                 properties:
                   on: {type: boolean}
                   allowed: {type: boolean}
+                  tuners: {type: integer, enum: [1, 2, 3, 4]}
                   name: {type: string}
                   device_id: {type: string}
-              example: {on: true, allowed: true, name: Freetvbox, device_id: 10100000}
+              example: {on: true, allowed: true, tuners: 1, name: Freetvbox, device_id: 10100000}
         '403':
           $ref: '#/components/responses/BoxOnly'
   /parental/locked:
@@ -4034,7 +4035,8 @@ components:
         keep_episodes: {type: integer, enum: [0, 3, 5, 10], description: '`0` keeps every episode.'}
         auto_delete_watched: {type: boolean, description: 'Deletes each recording 7 days after it was watched, whatever the free space. Off at first.'}
         keep_deleted_recordings: {type: boolean, description: 'On: Delete moves a recording to Deleted. Off: Delete removes the file. On at first.'}
-        share_tuners: {type: boolean, description: 'On: media servers such as Plex and Jellyfin on the home network list the TV channels and stream one at a time, with no login. Off at first. Not on a Settings page yet.'}
+        share_tuners: {type: boolean, description: 'On: media servers such as Plex and Jellyfin on the home network list the TV channels and stream them, with no login. Off at first.'}
+        share_tuner_count: {type: integer, enum: [1, 2, 3, 4], description: 'How many channels media servers can stream at the same time while `share_tuners` is on. `1` at first. The TV and recordings can stop these streams.'}
         live_pause_hours: {type: integer, enum: [1, 2, 4], description: 'How far back live TV can go. `2` at first. When there is room for less than 22 hours of HD, the box keeps 1 hour until there is space again. The choice stays.'}
         skip_back_seconds: {type: integer, enum: [10, 30, 120, 300], description: 'How far Left goes back in a recording, and in live TV that is behind. `10` at first.'}
         skip_forward_seconds: {type: integer, enum: [10, 30, 120, 300], description: 'How far Right goes forward in a recording, and in live TV that is behind. `30` at first.'}
@@ -4098,7 +4100,7 @@ components:
         read_only:
           type: array
           items: {type: string}
-          description: The names that only the TV changes. A `PATCH` with one of them, or with `wifi`, `bluetooth` or `remote_learning`, gets `403`.
+          description: The names that only the TV changes. A `PATCH` with one of them, or with `wifi`, `ip_address`, `bluetooth` or `remote_learning`, gets `403`.
       example:
         clock: 12
         menu_title: freetvbox
@@ -4523,6 +4525,16 @@ components:
         rssi_dbm: {type: integer}
         bars: {type: integer, minimum: 0, maximum: 4}
         address: {type: string}
+        ethernet: {$ref: '#/components/schemas/LinkAddress'}
+        wifi: {$ref: '#/components/schemas/LinkAddress'}
+    LinkAddress:
+      type: object
+      description: Address of one connection. Left out when the connection has no address and no fixed address.
+      required: [address, fixed, uses_fixed]
+      properties:
+        address: {type: string, description: Empty when the connection is off.}
+        fixed: {type: string, description: The fixed address that a person set on the TV, or empty.}
+        uses_fixed: {type: boolean}
     WifiScan:
       type: object
       required: [scanning, generation, networks]

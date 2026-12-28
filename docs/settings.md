@@ -86,11 +86,11 @@ The [radio screen](/your-streams#radio) goes dark on purpose, to protect your TV
 
 ### Sharing settings
 
-| Setting                              | What it's for                                                                                                        |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Share with other devices             | Lets smart TVs and apps on your home network [play your recordings](/other-screens), with no password. On by default |
-| Let other apps use recordings        | Makes a login for apps such as [Freetvarr](/freetvarr) and Kodi. Off by default                                      |
-| Let Plex and Jellyfin use the tuners | Shows live TV from the box in [Plex or Jellyfin](/other-screens). Off by default                                     |
+| Setting                              | What it's for                                                                                                           |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Share with other devices             | Lets smart TVs and apps on your home network [play your recordings](/other-screens), with no password. On by default    |
+| Let other apps use recordings        | Makes a login for apps such as [Freetvarr](/freetvarr) and Kodi. Off by default                                         |
+| Let Plex and Jellyfin use the tuners | Shows live TV from the box in [Plex or Jellyfin](/other-screens), one to four channels at the same time. Off by default |
 
 An app with the login can play everything, even what [parental controls](/parental-controls#other-devices) block.
 
@@ -147,12 +147,27 @@ The 4:3 programmes setting is for old shows that were made for square TVs. They 
 | Setting                    | What it's for                                                                                                                                              |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Wi-Fi                      | Join your Wi-Fi. If a network cable is plugged in, the box uses that instead                                                                               |
+| IP address                 | Keep the box at the [same address](#fixed-ip-address)                                                                                                      |
 | Web app                    | Shows the code to scan to get the [web app](/using-web-app) on your phone                                                                                  |
 | Away from home             | Use the web app when you're out, [through Tailscale](/away-from-home)                                                                                      |
 | Paired computers           | The computers that can update or uninstall Freetvbox. They have full control of the box, so remove any you don't use with Red ●                            |
 | Always show network symbol | The Ethernet or Wi-Fi symbol near the clock. When this is off, it shows for a moment when the connection changes, and for as long as there's no connection |
 
 If you're looking for the box in your router's list of devices, its name starts with `freetvbox-`.
+
+### Fixed IP address
+
+Your router normally picks the address of the box, and it can change. To keep it the same, open Settings › Network › IP address and choose Fixed under Ethernet or Wi-Fi. Each one has its own address.
+
+Set the last number with the arrows or the number keys, then press OK. The box checks that no other device answers at that address, then uses it for 30 seconds. Choose Keep, or it goes back to the old one.
+
+After that, pair your phones and tablets again, and change the address in any other app that uses the box.
+
+- Reserve the same address in your router too, or it can give it to another device later.
+- If you take the box to a network where the address doesn't fit, it uses an automatic one there.
+- To go back, choose Automatic. That works on the TV even if nothing else can reach the box.
+
+This is for IPv4 addresses. If your network uses IPv6 as well, the router hands those out by itself.
 
 ## Games
 

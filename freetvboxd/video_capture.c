@@ -3,12 +3,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include "maker_library.h"
 #include "picture_shape.h"
 #include "video_capture.h"
 
 typedef uint32_t word;
-
-extern char gSettopParams[];
 
 int NEXUS_VideoDecoder_GetStatus(void *decoder, void *status);
 void *NEXUS_VideoDecoder_CreateStripedSurface(void *decoder);
@@ -28,10 +27,6 @@ int NEXUS_Graphics2D_DestripeToSurface(void *graphics, void *striped_surface, vo
 int NEXUS_Graphics2D_Checkpoint(void *graphics, const void *callback);
 void NEXUS_Surface_Destroy(void *surface);
 
-#define SETTOP_DISPLAY 0xe4
-#define SETTOP_VIDEO_WINDOW 0xec
-#define SETTOP_VIDEO_DECODER 0x100
-#define SETTOP_GRAPHICS2D 0x1bc
 #define OPAQUE_SETTINGS_BYTES 1024
 #define SURFACE_PIXEL_FORMAT 0
 #define SURFACE_WIDTH 8
@@ -90,7 +85,6 @@ static int destripe_into_target(void *graphics, void *striped_surface,
 static int wait_for_blits(void *graphics);
 static void log_capture(const struct screen_rect *picture, const struct screen_rect *rect,
   int destripe, int waited);
-static void *settop_handle(int offset);
 static void put_handle(uint8_t *settings, int offset, void *handle);
 static void put_u16(uint8_t *settings, int offset, unsigned value);
 static void put_word(uint8_t *settings, int offset, word value);
@@ -138,9 +132,9 @@ void video_capture_use_sources(const struct video_capture_source *chosen, int co
 
 static int capture_into_target(void *template_surface, int screen_width, int screen_height,
   struct screen_rect *rect) {
-  void *graphics = settop_handle(SETTOP_GRAPHICS2D);
-  void *decoder = settop_handle(SETTOP_VIDEO_DECODER);
-  if (!graphics || !template_surface) return 1;
+  void *graphics = maker_handle(MAKER_GRAPHICS);
+  void *decoder = maker_handle(MAKER_VIDEO_DECODER);
+  if (!graphics || !template_surface || !maker_can(MAKER_VIDEO_SCREENSHOT)) return 1;
   if (ensure_target(template_surface, screen_width, screen_height)) return 2;
   if (source_count) return capture_sources(screen_width, screen_height, rect);
   if (!decoder) return 1;
@@ -177,7 +171,7 @@ static int capture_sources(int screen_width, int screen_height, struct screen_re
 
 static int capture_source(const struct video_capture_source *source, int screen_width,
   int screen_height) {
-  void *graphics = settop_handle(SETTOP_GRAPHICS2D);
+  void *graphics = maker_handle(MAKER_GRAPHICS);
   void *striped_surface = decoder_started(source->decoder)
     ? NEXUS_VideoDecoder_CreateStripedSurface(source->decoder)
     : NULL;
@@ -256,7 +250,7 @@ static int create_target(void *template_surface, int width, int height) {
 
 static struct screen_rect window_rect_on_screen(int screen_width, int screen_height) {
   _Alignas(8) uint8_t settings[OPAQUE_SETTINGS_BYTES] = {0};
-  NEXUS_VideoWindow_GetSettings(settop_handle(SETTOP_VIDEO_WINDOW), settings);
+  NEXUS_VideoWindow_GetSettings(maker_handle(MAKER_WINDOW), settings);
   const struct screen_rect window = {
     read_s16(settings, WINDOW_POSITION),
     read_s16(settings, WINDOW_POSITION + 2),
@@ -283,7 +277,7 @@ static struct screen_rect display_rect_on_screen(struct screen_rect window, int 
 static struct screen_rect display_size(int screen_width, int screen_height) {
   _Alignas(8) uint8_t settings[OPAQUE_SETTINGS_BYTES] = {0};
   _Alignas(8) uint8_t info[OPAQUE_SETTINGS_BYTES] = {0};
-  void *display = settop_handle(SETTOP_DISPLAY);
+  void *display = maker_handle(MAKER_DISPLAY);
   const struct screen_rect screen = {0, 0, screen_width, screen_height};
   if (!display) return screen;
   NEXUS_Display_GetSettings(display, settings);
@@ -348,10 +342,6 @@ static void log_capture(const struct screen_rect *picture, const struct screen_r
     picture->width, picture->height, rect->x, rect->y, rect->width, rect->height,
     (unsigned)destripe, (unsigned)waited);
   fflush(stdout);
-}
-
-static void *settop_handle(int offset) {
-  return (void *)(uintptr_t)read_word((const uint8_t *)gSettopParams, offset);
 }
 
 static void put_handle(uint8_t *settings, int offset, void *handle) {

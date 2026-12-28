@@ -39,6 +39,7 @@ char *tuner_sharing_json(const struct tuner_sharing_state *state) {
   cJSON *json = cJSON_CreateObject();
   cJSON_AddBoolToObject(json, "on", state->on);
   cJSON_AddBoolToObject(json, "allowed", state->on && state->allowed);
+  cJSON_AddNumberToObject(json, "tuners", tuner_sharing_count(state->tuners));
   cJSON_AddStringToObject(json, "name", state->name);
   cJSON_AddStringToObject(json, "device_id", id);
   char *text = cJSON_PrintUnformatted(json);

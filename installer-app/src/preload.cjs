@@ -10,11 +10,13 @@ const subscribe = (channel) => (listener) => {
 
 contextBridge.exposeInMainWorld('freetvbox', {
   appInfo: invoke('app:info'),
+  windowDrawn: invoke('window:drawn'),
   findBoxes: invoke('boxes:find'),
   connectToBox: invoke('boxes:connect'),
   hasNearbyBox: invoke('boxes:nearby'),
   leftoverAddress: invoke('address:leftover'),
   reachBox: invoke('boxes:reach'),
+  findHiddenBoxes: invoke('boxes:find-hidden'),
   cancelReach: invoke('boxes:cancel-reach'),
   checkBox: invoke('box:check'),
   readFacts: invoke('box:facts'),
@@ -26,6 +28,8 @@ contextBridge.exposeInMainWorld('freetvbox', {
   stopWaiting: invoke('run:stop-waiting'),
   answerPrompt: invoke('prompt:answer'),
   copyDetails: invoke('details:copy'),
+  postOnGithub: invoke('log:post'),
+  note: invoke('log:note'),
   openLink: invoke('link:open'),
   quit: invoke('app:quit'),
   onRunEvent: subscribe('run:event')

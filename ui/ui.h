@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "ui_address_rules.h"
 #include "ui_game_difficulty.h"
 #include "ui_parental_rules.h"
 #include "ui_ratings.h"
@@ -88,6 +89,29 @@ struct ui_network {
   int bars;
   char address[UI_TEXT];
   char wifi_ssid[UI_TEXT];
+};
+
+enum ui_address_link { UI_ADDRESS_ETHERNET, UI_ADDRESS_WIFI, UI_ADDRESS_LINKS };
+enum ui_address_choice {
+  UI_ADDRESS_AUTOMATIC, UI_ADDRESS_FIXED, UI_ADDRESS_OUTSIDE, UI_ADDRESS_TAKEN,
+  UI_ADDRESS_REFUSED, UI_ADDRESS_CHOICES
+};
+enum ui_address_outcome {
+  UI_ADDRESS_KEPT, UI_ADDRESS_RETURNED, UI_ADDRESS_NOW_AUTOMATIC, UI_ADDRESS_IN_USE,
+  UI_ADDRESS_NO_ROUTER, UI_ADDRESS_WAIT_FOR_UPDATE, UI_ADDRESS_NOT_SAVED,
+};
+
+struct ui_address_state {
+  struct ui_address_network network;
+  uint32_t current;
+  uint32_t fixed;
+  enum ui_address_choice choice;
+};
+
+struct ui_address_handlers {
+  void (*try_address)(enum ui_address_link link, uint32_t address);
+  void (*use_automatic)(enum ui_address_link link);
+  void (*answer)(int keep);
 };
 
 #define UI_TEMPERATURE_HOURS 24
@@ -317,8 +341,8 @@ struct ui_status {
   struct ui_channel_scan_status channel_scan;
   int recordings_in_progress;
   int recording_due;
-  char outside_stream[UI_TEXT];
-  int outside_in_app;
+  char outside_stream[UI_LONG_TEXT];
+  char outside_app_stream[UI_LONG_TEXT];
   struct ui_signal signal;
   int checking;
   struct ui_speed speed;
@@ -1365,6 +1389,7 @@ enum ui_place {
   UI_PLACE_KIDS,
   UI_PLACE_KIDS_SETTINGS,
   UI_PLACE_NETWORK_SYMBOL,
+  UI_PLACE_IP_ADDRESS,
   UI_PLACE_COUNT,
 };
 
@@ -1472,6 +1497,13 @@ void ui_set_games_menu(int enabled);
 void ui_set_games_free_play(int allowed);
 void ui_set_menu_sounds(int enabled);
 void ui_set_network_symbol_always(int always);
+void ui_set_address_handlers(const struct ui_address_handlers *handlers);
+void ui_set_addresses(const struct ui_address_state *links);
+void ui_address_outcome(enum ui_address_link link, enum ui_address_outcome outcome,
+  uint32_t address);
+void ui_address_confirm_show(enum ui_address_link link, uint32_t address, uint32_t previous,
+  int seconds_left);
+
 void ui_set_hide_scroll_bars(int hide);
 void ui_set_radio_move(int choice);
 void ui_set_radio_dim(int choice);
@@ -1586,6 +1618,8 @@ void ui_set_away(const struct ui_away *away);
 void ui_set_app_login(const struct ui_app_login *login);
 void ui_set_tuner_sharing(int enabled);
 void ui_set_tuner_sharing_handler(void (*choose)(int enabled));
+void ui_set_shared_channels(int count);
+void ui_set_shared_channels_handler(void (*choose)(int count));
 void ui_set_computers(const struct ui_computer *computers, int count);
 void ui_set_online_info(int channel_logos, int programme_pictures);
 void ui_set_ad_break_settings(int detection, int skip_automatically);

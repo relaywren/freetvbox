@@ -31,6 +31,7 @@ If the box is recording, scanning for channels or updating, wait until that's fi
 | The Settings PIN, parental controls and the kids menu      | Wi-Fi                                            |
 | Paired phones, tablets and computers                       | The remote set-up and the Remote buttons choices |
 | The Away from home sign-in                                 | The paired Bluetooth remote and game pad         |
+| Fixed IP addresses                                         |                                                  |
 | Game saves, best scores and play times                     | The games that you added                         |
 | The keys of AI apps, SSH keys and the login for other apps |                                                  |
 

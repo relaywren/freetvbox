@@ -247,6 +247,7 @@ test('settings that belong to one box are never restored', async () => {
   const lines = fs.readFileSync(path.join(staged, 'settings.conf'), 'utf8').split('\n')
   assert.ok(lines.includes('away_from_home=0'))
   assert.ok(lines.includes('share_tuners=0'))
+  assert.ok(!lines.some((line) => line.startsWith('share_tuner_count')))
   assert.ok(lines.includes('resolution=3'))
   assert.ok(!lines.some((line) => line.startsWith('picture_rate')))
 })

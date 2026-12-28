@@ -11,6 +11,8 @@ const char uninstall_script[] = "";
 const size_t uninstall_script_size = 0;
 const char update_script[] = "";
 const size_t update_script_size = 0;
+const char dhcp_script[] = "";
+const size_t dhcp_script_size = 0;
 const char log_cap_script[] = "";
 const size_t log_cap_script_size = 0;
 
@@ -24,6 +26,10 @@ static const char cut_short_update[] = "#!/bin/sh\nmain() {\n  echo \"update.sh 
 static const char unparsed_update[] = "#!/bin/sh\nif then fi (\n";
 static const char old_update[] =
   "#!/bin/sh\nmain() {\n  echo \"Use: update.sh boot\" >&2\n  return 2\n}\nmain \"$@\"\n";
+
+static const char old_dhcp[] = "#!/bin/sh\necho lease\n";
+static const char new_dhcp[] =
+  "#!/bin/sh\n[ \"$1\" = self-check ] && { echo \"udhcpc.script ok\"; exit 0; }\necho lease\n";
 
 int updates_installing(void) { return 0; }
 
@@ -50,6 +56,7 @@ static void test_update_script_installed(void);
 static void test_update_script_refused(void);
 static void test_update_script_waits_for_trial(void);
 static void test_empty_running_copy_not_kept(void);
+static void test_dhcp_script(void);
 static struct update_script_paths update_paths(void);
 static char update_script_path[256];
 static char update_kept_path[256];
@@ -73,6 +80,7 @@ int main(void) {
   test_update_script_refused();
   test_update_script_waits_for_trial();
   test_empty_running_copy_not_kept();
+  test_dhcp_script();
   remove_root();
   if (failures) {
     printf("boot_files_test: %d failure%s\n", failures, failures == 1 ? "" : "s");
@@ -92,6 +100,31 @@ static void test_first_install(void) {
   expect(has_text(screen, "program v2"), "first install", "screen copied");
   expect(executable(screen), "first install", "screen executable");
   expect(has_text(script, "echo new\n"), "first install", "script replaced");
+}
+
+static void test_dhcp_script(void) {
+  const char *test = "dhcp script";
+  char running[256];
+  char kept[256];
+  snprintf(running, sizeof running, "%s/udhcpc.script", root);
+  snprintf(kept, sizeof kept, "%s/udhcpc.script.previous", root);
+  const struct update_script_paths where = {running, kept, trial};
+  write_text(running, old_dhcp);
+  expect(boot_files_replace_dhcp_script(&where, unparsed_update, strlen(unparsed_update)) ==
+    BOOT_FILES_FAILED, test, "text that does not parse is refused");
+  expect(boot_files_replace_dhcp_script(&where, old_update, strlen(old_update)) ==
+    BOOT_FILES_FAILED, test, "text that fails its self-check is refused");
+  expect(has_text(running, old_dhcp) && access(kept, F_OK) != 0, test, "nothing touched yet");
+  write_text(trial, "1.0.0");
+  expect(boot_files_replace_dhcp_script(&where, new_dhcp, strlen(new_dhcp)) == BOOT_FILES_FAILED,
+    test, "refused while an update is on trial");
+  unlink(trial);
+  expect(boot_files_replace_dhcp_script(&where, new_dhcp, strlen(new_dhcp)) == 1, test,
+    "installed");
+  expect(has_text(running, new_dhcp) && executable(running), test, "new script in place");
+  expect(has_text(kept, old_dhcp), test, "old script kept");
+  expect(boot_files_replace_dhcp_script(&where, new_dhcp, strlen(new_dhcp)) == 0, test,
+    "no second write");
 }
 
 static void test_nothing_changed(void) {

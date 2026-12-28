@@ -68,7 +68,9 @@ export const wideNeighbours = async ({interfaces = os.networkInterfaces(),
   if (!wide.length) return []
   const table = await readArp().catch(() => '')
   const own = new Set(wide.map(({address}) => address))
-  return [...new Set(String(table).match(/\b\d{1,3}(\.\d{1,3}){3}\b/g) || [])]
+  const listed = String(table).match(/\b\d{1,3}(\.\d{1,3}){3}\b/g) ??
+    wide.flatMap(({address}) => hostsOf(address))
+  return [...new Set(listed)]
     .filter((host) => !own.has(host))
     .filter((host) => wide.some((network) => isHostIn({host, network})))
 }

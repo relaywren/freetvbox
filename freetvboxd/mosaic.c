@@ -4,13 +4,12 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "maker_library.h"
 #include "mosaic.h"
 #include "video_capture.h"
 #include "volume.h"
 
 typedef uint32_t word;
-
-extern char gSettopParams[];
 
 int ymm_decoder_videoDecoderClose(int index);
 int ymm_decoder_videoDecoderOpen(int index);
@@ -56,28 +55,9 @@ int NEXUS_AudioDecoder_Start(void *decoder, const void *settings);
 int NEXUS_DisplayModule_SetUpdateMode(word mode);
 void NEXUS_AudioDecoder_Stop(void *decoder);
 
-#define SETTOP_HD_DISPLAY 0xe4
-#define SETTOP_HD_WINDOW 0xec
-#define SETTOP_VIDEO_DECODER 0x100
-#define SETTOP_AUDIO_DECODER 0x104
-#define SETTOP_PASSTHROUGH_DECODER 0x108
-#define SETTOP_PCM_ACTIVE 0x1c4
-#define SETTOP_PASSTHROUGH_ACTIVE 0x1c8
-#define SETTOP_EXTRA_WINDOW 0x18640
-#define SETTOP_EXTRA_SD_WINDOW 0x18644
-#define MPEG_INFO_SIZE 0x5c8
-#define MPEG_VIDEO_COUNT 4
-#define MPEG_VIDEO_PID 8
-#define MPEG_VIDEO_CODEC 24
-#define MPEG_AUDIO_COUNT 56
-#define MPEG_AUDIO_PID 60
-#define MPEG_AUDIO_CODEC 124
-#define MPEG_PCR_PID 0x5a4
+#define MPEG_INFO_ROOM 8192
 #define VOUT_AUDIO_A 5
 #define VOUT_AUDIO_B 2
-#define SETTOP_SPDIF_OFF 0x70
-#define SETTOP_ANALOG_OFF 0x74
-#define SETTOP_HDMI_OFF 0x78
 #define AUDIO_STATUS_STARTED 0
 #define AUDIO_STATUS_CODEC 4
 #define MAIN_DECODER_INDEX 0
@@ -163,8 +143,6 @@ static int audio_decoder_running(void *decoder, word *codec);
 static void log_audio_state(const char *when);
 static void hide_tiles_from_capture(void);
 static int fail(const char *where);
-static word settop_word(int offset);
-static void *settop_handle(int offset);
 static word read_word(const uint8_t *bytes, int offset);
 static void put_word(uint8_t *bytes, int offset, word value);
 static void put_half(uint8_t *bytes, int offset, uint16_t value);
@@ -172,7 +150,7 @@ static void step(const char *format, ...) __attribute__((format(printf, 1, 2)));
 static void say(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
 int mosaic_display_size(int *width, int *height) {
-  void *display = settop_handle(SETTOP_HD_DISPLAY);
+  void *display = maker_handle(MAKER_DISPLAY);
   if (!display) return 1;
   _Alignas(8) uint8_t settings[OPAQUE_BYTES] = {0};
   _Alignas(8) uint8_t info[OPAQUE_BYTES] = {0};
@@ -243,7 +221,7 @@ int mosaic_sound(int tile) {
   yhw_vout_setOutputStatus(VOUT_AUDIO_B, 1);
   if (!opened || tile < 0 || tile >= PIP_PICTURES) return 1;
   const struct tile *chosen = &tiles[tile];
-  void *decoder = settop_handle(SETTOP_AUDIO_DECODER);
+  void *decoder = maker_handle(MAKER_AUDIO_DECODER);
   if (!chosen->spec.audio_pid || !chosen->spec.audio_codec || !decoder) {
     say("PIP SOUND TILE=%d SKIPPED PID=%u CODEC=%u DECODER=%p", tile, chosen->spec.audio_pid,
       chosen->spec.audio_codec, decoder);
@@ -266,8 +244,8 @@ int mosaic_sound(int tile) {
   sound_tile = rc ? NO_TILE : tile;
   if (rc) mosaic_silence();
   say("PIP SOUND TILE=%d PID=%u RC=%d WIRED_PCM=%u WIRED_PASSTHROUGH=%u PCM=%d PASSTHROUGH=%d",
-    tile, chosen->spec.audio_pid, rc, settop_word(SETTOP_PCM_ACTIVE),
-    settop_word(SETTOP_PASSTHROUGH_ACTIVE), audio_started, passthrough_started);
+    tile, chosen->spec.audio_pid, rc, maker_word(MAKER_PCM_ACTIVE),
+    maker_word(MAKER_PASSTHROUGH_ACTIVE), audio_started, passthrough_started);
   log_audio_state("AFTER_SWITCH");
   return rc;
 }
@@ -275,12 +253,12 @@ int mosaic_sound(int tile) {
 int mosaic_sound_lost(void) {
   if (!opened || sound_tile == NO_TILE || !audio_started) return 0;
   word codec = 0;
-  return !audio_decoder_running(settop_handle(SETTOP_AUDIO_DECODER), &codec);
+  return !audio_decoder_running(maker_handle(MAKER_AUDIO_DECODER), &codec);
 }
 
 void mosaic_silence(void) {
-  if (audio_started) NEXUS_AudioDecoder_Stop(settop_handle(SETTOP_AUDIO_DECODER));
-  if (passthrough_started) NEXUS_AudioDecoder_Stop(settop_handle(SETTOP_PASSTHROUGH_DECODER));
+  if (audio_started) NEXUS_AudioDecoder_Stop(maker_handle(MAKER_AUDIO_DECODER));
+  if (passthrough_started) NEXUS_AudioDecoder_Stop(maker_handle(MAKER_PASSTHROUGH_DECODER));
   if (audio_channel) NEXUS_PidChannel_Close(audio_channel);
   audio_started = 0;
   passthrough_started = 0;
@@ -296,7 +274,7 @@ void mosaic_tear_down(void) {
 }
 
 int mosaic_restore_main_decoder(void) {
-  if (settop_word(SETTOP_VIDEO_DECODER)) {
+  if (maker_handle(MAKER_VIDEO_DECODER)) {
     main_closed = 0;
     return 0;
   }
@@ -305,7 +283,7 @@ int mosaic_restore_main_decoder(void) {
   video_capture_hold();
   pthread_mutex_lock(&decoders_lock);
   const int rc = ymm_decoder_videoDecoderOpen(MAIN_DECODER_INDEX);
-  const word handle = settop_word(SETTOP_VIDEO_DECODER);
+  const word handle = (word)(uintptr_t)maker_handle(MAKER_VIDEO_DECODER);
   pthread_mutex_unlock(&decoders_lock);
   video_capture_let_go();
   main_closed = !handle;
@@ -316,15 +294,21 @@ int mosaic_restore_main_decoder(void) {
 
 int mosaic_main_decoder_status(void *status) {
   pthread_mutex_lock(&decoders_lock);
-  void *decoder = settop_handle(SETTOP_VIDEO_DECODER);
+  void *decoder = maker_handle(MAKER_VIDEO_DECODER);
   const int rc = decoder ? NEXUS_VideoDecoder_GetStatus(decoder, status) : -1;
   pthread_mutex_unlock(&decoders_lock);
   return rc;
 }
 
+void mosaic_maker_places(uint32_t places[2]) {
+  pthread_mutex_lock(&decoders_lock);
+  if (maker_handle(MAKER_VIDEO_DECODER)) maker_decoder_places(places);
+  pthread_mutex_unlock(&decoders_lock);
+}
+
 struct picture_facts mosaic_main_decoder_picture(void) {
   pthread_mutex_lock(&decoders_lock);
-  void *decoder = settop_handle(SETTOP_VIDEO_DECODER);
+  void *decoder = maker_handle(MAKER_VIDEO_DECODER);
   const struct picture_facts facts = decoder ? decoder_picture(decoder) : (struct picture_facts){0};
   pthread_mutex_unlock(&decoders_lock);
   return facts;
@@ -376,10 +360,11 @@ static struct picture_facts decoder_picture(void *decoder) {
 }
 
 static int check_parents(void) {
-  parent_window = settop_handle(SETTOP_HD_WINDOW);
+  if (!maker_can(MAKER_PICTURE_IN_PICTURE)) return fail("maker_library");
+  parent_window = maker_handle(MAKER_WINDOW);
   if (!parent_window) return fail("no_hd_window");
-  if (!settop_handle(SETTOP_VIDEO_DECODER)) return fail("no_main_decoder");
-  if (settop_word(SETTOP_EXTRA_WINDOW) || settop_word(SETTOP_EXTRA_SD_WINDOW)) {
+  if (!maker_handle(MAKER_VIDEO_DECODER)) return fail("no_main_decoder");
+  if (maker_word(MAKER_EXTRA_WINDOW) || maker_word(MAKER_EXTRA_SD_WINDOW)) {
     return fail("extra_windows_open");
   }
   return 1;
@@ -390,7 +375,7 @@ static int close_main_decoder(void) {
   video_capture_hold();
   pthread_mutex_lock(&decoders_lock);
   const int rc = ymm_decoder_videoDecoderClose(MAIN_DECODER_INDEX);
-  const word left = settop_word(SETTOP_VIDEO_DECODER);
+  const word left = (word)(uintptr_t)maker_handle(MAKER_VIDEO_DECODER);
   pthread_mutex_unlock(&decoders_lock);
   video_capture_let_go();
   main_closed = !left;
@@ -537,15 +522,16 @@ static void *open_pid_channel(word band, unsigned pid) {
 }
 
 static void wire_sound_for(const struct tile *tile) {
-  static uint8_t mpeg_info[MPEG_INFO_SIZE];
+  static uint8_t mpeg_info[MPEG_INFO_ROOM];
+  const struct maker_mpeg_layout *places = &maker_library_read()->places.mpeg;
   memset(mpeg_info, 0, sizeof mpeg_info);
-  put_half(mpeg_info, MPEG_VIDEO_COUNT, 1);
-  put_half(mpeg_info, MPEG_VIDEO_PID, tile->spec.video_pid);
-  put_word(mpeg_info, MPEG_VIDEO_CODEC, tile->spec.video_codec);
-  put_half(mpeg_info, MPEG_AUDIO_COUNT, 1);
-  put_half(mpeg_info, MPEG_AUDIO_PID, tile->spec.audio_pid);
-  put_word(mpeg_info, MPEG_AUDIO_CODEC, tile->spec.audio_codec);
-  put_half(mpeg_info, MPEG_PCR_PID, tile->spec.pcr_pid);
+  put_half(mpeg_info, places->video_count, 1);
+  put_half(mpeg_info, places->video_pid, tile->spec.video_pid);
+  put_word(mpeg_info, places->video_codec, tile->spec.video_codec);
+  put_half(mpeg_info, places->audio_count, 1);
+  put_half(mpeg_info, places->audio_pid, tile->spec.audio_pid);
+  put_word(mpeg_info, places->audio_codec, tile->spec.audio_codec);
+  put_half(mpeg_info, places->pcr_pid, tile->spec.pcr_pid);
   step("SET_MPEG_INFO VENDOR_DECODER_START=%d", ys_get_decoder_start());
   ys_set_mpeg_info(mpeg_info);
   step("SET_AUDIO_OUTPUT");
@@ -555,10 +541,10 @@ static void wire_sound_for(const struct tile *tile) {
 
 static int start_sound(const uint8_t *settings) {
   step("START_AUDIO");
-  const word passthrough_active = settop_word(SETTOP_PASSTHROUGH_ACTIVE);
+  const word passthrough_active = maker_word(MAKER_PASSTHROUGH_ACTIVE);
   int rc = 0;
-  if (settop_word(SETTOP_PCM_ACTIVE) || !passthrough_active) {
-    rc = NEXUS_AudioDecoder_Start(settop_handle(SETTOP_AUDIO_DECODER), settings);
+  if (maker_word(MAKER_PCM_ACTIVE) || !passthrough_active) {
+    rc = NEXUS_AudioDecoder_Start(maker_handle(MAKER_AUDIO_DECODER), settings);
     audio_started = !rc;
   }
   if (!rc) {
@@ -567,7 +553,7 @@ static int start_sound(const uint8_t *settings) {
     volume_apply();
     log_output_level("AFTER_UNMUTE");
   }
-  void *passthrough = settop_handle(SETTOP_PASSTHROUGH_DECODER);
+  void *passthrough = maker_handle(MAKER_PASSTHROUGH_DECODER);
   if (!rc && passthrough && passthrough_active) {
     passthrough_started = !NEXUS_AudioDecoder_Start(passthrough, settings);
   }
@@ -597,12 +583,12 @@ static void log_output_level(const char *when) {
 }
 
 static void stop_every_audio_decoder(void) {
-  const int offsets[] = {SETTOP_AUDIO_DECODER, SETTOP_PASSTHROUGH_DECODER};
-  for (size_t i = 0; i < sizeof offsets / sizeof offsets[0]; i++) {
-    void *decoder = settop_handle(offsets[i]);
+  const enum maker_place decoders[] = {MAKER_AUDIO_DECODER, MAKER_PASSTHROUGH_DECODER};
+  for (size_t i = 0; i < sizeof decoders / sizeof decoders[0]; i++) {
+    void *decoder = maker_handle(decoders[i]);
     word codec = 0;
     if (!decoder || !audio_decoder_running(decoder, &codec)) continue;
-    step("STOP_AUDIO_DECODER OFFSET=%#x", offsets[i]);
+    step("STOP_AUDIO_DECODER NAME=%s", maker_place_name(decoders[i]));
     NEXUS_AudioDecoder_Stop(decoder);
   }
   log_audio_state("ALL_STOPPED");
@@ -618,13 +604,13 @@ static int audio_decoder_running(void *decoder, word *codec) {
 static void log_audio_state(const char *when) {
   word codec = 0;
   word passthrough_codec = 0;
-  const int main_running = audio_decoder_running(settop_handle(SETTOP_AUDIO_DECODER), &codec);
-  const int passthrough_running = audio_decoder_running(settop_handle(SETTOP_PASSTHROUGH_DECODER),
+  const int main_running = audio_decoder_running(maker_handle(MAKER_AUDIO_DECODER), &codec);
+  const int passthrough_running = audio_decoder_running(maker_handle(MAKER_PASSTHROUGH_DECODER),
     &passthrough_codec);
   say("PIP AUDIO %s DECODER=%d/%u PASSTHROUGH=%d/%u WIRED=%u/%u OFF=%u/%u/%u", when,
-    main_running, codec, passthrough_running, passthrough_codec, settop_word(SETTOP_PCM_ACTIVE),
-    settop_word(SETTOP_PASSTHROUGH_ACTIVE), settop_word(SETTOP_SPDIF_OFF),
-    settop_word(SETTOP_ANALOG_OFF), settop_word(SETTOP_HDMI_OFF));
+    main_running, codec, passthrough_running, passthrough_codec, maker_word(MAKER_PCM_ACTIVE),
+    maker_word(MAKER_PASSTHROUGH_ACTIVE), maker_word(MAKER_SPDIF_OFF),
+    maker_word(MAKER_ANALOG_OFF), maker_word(MAKER_HDMI_OFF));
 }
 
 static void hide_tiles_from_capture(void) {
@@ -634,16 +620,6 @@ static void hide_tiles_from_capture(void) {
 static int fail(const char *where) {
   if (!failed_at) failed_at = where;
   return 0;
-}
-
-static word settop_word(int offset) {
-  word value;
-  memcpy(&value, gSettopParams + offset, sizeof value);
-  return value;
-}
-
-static void *settop_handle(int offset) {
-  return (void *)(uintptr_t)settop_word(offset);
 }
 
 static word read_word(const uint8_t *bytes, int offset) {

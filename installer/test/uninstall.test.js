@@ -42,6 +42,22 @@ test('level b puts Fetch recordings back, deletes only allow-listed paths and st
   assert.equal(box.reboots(), 1)
 })
 
+test('level b does the same on a hard drive with no partition table', () => {
+  const boxWith = (device) => {
+    const box = makeBox()
+    fs.writeFileSync(box.mounts, fs.readFileSync(box.mounts, 'utf8').replace('/dev/sda1', device))
+    requestOk(box, 'b')
+    return box
+  }
+  for (const other of ['/dev/sdb', '/dev/sdb1', '/dev/sda2', '/dev/sd']) {
+    assert.equal(boxWith(other).sh(['check']).status, CANCELLED, other)
+  }
+  const box = boxWith('/dev/sda')
+  assert.equal(boot(box).status, 0)
+  assertUninstalled(box, {runlevel: '1'})
+  assert.deepEqual(finalTree(box), finishedTree('b'))
+})
+
 test('the start-up picture pixels come back from config1 and the header is never written', () => {
   const box = makeBox()
   const headerBefore = sliceHash(box.p3, 0, 256)

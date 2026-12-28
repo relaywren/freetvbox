@@ -139,6 +139,8 @@ int settings_keep_deleted(void);
 void settings_set_keep_deleted(int keep);
 int settings_share_tuners(void);
 void settings_set_share_tuners(int enabled);
+int settings_share_tuner_count(void);
+void settings_set_share_tuner_count(int count);
 int settings_auto_delete_watched(void);
 void settings_set_auto_delete_watched(int enabled);
 int settings_play_next_episode(void);

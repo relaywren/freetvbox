@@ -2,8 +2,13 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {addressBeside, hasUnreachedBox, reachBox, reachFromTerminal, secondAddressPlan}
   from '../src/reach.js'
+import fs from 'node:fs'
 import net from 'node:net'
-import {giveHomeAddress, LEASE_SCRIPT} from '../src/home-address.js'
+import os from 'node:os'
+import path from 'node:path'
+import {giveHomeAddress, LEASE_SCRIPT, readBoxMac} from '../src/home-address.js'
+import {everyAddress} from '../src/reach-network.js'
+import {createRunLog} from '../src/run-log.js'
 import {addressFromLastTime, reachFailure, secondAddressQuestion} from '../src/reach-words.js'
 
 const BOX = '10.204.236.90'
@@ -14,7 +19,7 @@ const ipv4 = (address, netmask = '255.255.255.0') =>
   ({family: 'IPv4', address, netmask, internal: false})
 
 const pretendNetwork = ({interfaces = {en0: [ipv4('192.168.1.20')]}, seen = true, reachable = true,
-  lease = HOME, sameNetwork = true, removes = true, addFailure, answersDirectly = false, moveError, old = null} = {}) => {
+  lease = HOME, sameNetwork = true, removes = true, listed = [], addFailure, answersDirectly = false, moveError, old = null} = {}) => {
   const calls = []
   const state = {hasSecond: false}
   return {
@@ -28,6 +33,7 @@ const pretendNetwork = ({interfaces = {en0: [ipv4('192.168.1.20')]}, seen = true
     ask: async () => { calls.push('ask'); return true },
     tell: () => {},
     interfaces: () => interfaces,
+    listAddresses: async () => listed,
     cards: async () => [EN0],
     macsNear: async () => seen ? ['0c:56:5c:00:1a:2b'] : [],
     probe: async ({host}) => {
@@ -73,13 +79,15 @@ test('the second address is beside the box and never the box or an edge of the n
 test('a box at an address that ends in 0 or 255 needs a new address', () => {
   const interfaces = {en0: [ipv4('192.168.1.20')]}
   for (const host of ['10.4.5.0', '10.4.5.255']) {
-    assert.equal(secondAddressPlan({host, cards: [EN0], interfaces}).overlaps, true)
+    assert.equal(secondAddressPlan({host, near: [EN0],
+      addresses: everyAddress({interfaces, listed: []})}).overlaps, true)
   }
 })
 
 test('networks that already use 10.x decide between a second address, none and a stop', () => {
-  const plan = ({host, card = 'en0', address, netmask}) => secondAddressPlan({host, cards: [EN0], pick: () => 88,
-    interfaces: {en0: [ipv4('192.168.1.20')], [card]: [ipv4(address, netmask)]}})
+  const plan = ({host, card = 'en0', address, netmask}) => secondAddressPlan({host, near: [EN0], pick: () => 88,
+    addresses: everyAddress({listed: [],
+      interfaces: {en0: [ipv4('192.168.1.20')], [card]: [ipv4(address, netmask)]}})})
   assert.equal(plan({host: BOX, address: '10.0.0.5', netmask: '255.255.255.0'}).address, '10.204.236.91')
   assert.equal(plan({host: BOX, address: '10.1.1.5', netmask: '255.255.255.0'}).address, '10.204.236.91')
   assert.equal(plan({host: BOX, address: '10.0.0.88', netmask: '255.0.0.0'}).isInside, true)
@@ -87,7 +95,7 @@ test('networks that already use 10.x decide between a second address, none and a
   assert.equal(plan({host: BOX, card: 'utun4', address: '10.8.0.2', netmask: '255.0.0.0'}).address,
     '10.204.236.91')
   assert.equal(plan({host: BOX, card: 'utun4', address: '10.204.236.4',
-    netmask: '255.255.255.255'}).overlaps, true)
+    netmask: '255.255.255.255'}).other.address, '10.204.236.4')
   assert.equal(plan({host: BOX, address: '10.204.236.4', netmask: '255.255.255.192'}).overlaps, true)
 })
 
@@ -140,10 +148,11 @@ for (const [code, setting] of FAILURES) {
   })
 }
 
-test('an overlap stops before the question', async () => {
+test('a VPN in the range of the box stops before the question, with its name', async () => {
   const network = pretendNetwork({interfaces: {en0: [ipv4('192.168.1.20')],
     utun3: [ipv4('10.204.236.2', '255.255.255.255')]}})
-  await assert.rejects(reachBox({host: BOX, ...network}), failsWith('overlaps'))
+  await assert.rejects(reachBox({host: BOX, ...network}), (error) =>
+    failsWith('other-card')(error) && /`utun3` has the address `10\.204\.236\.2`/.test(error.advice))
   assert.deepEqual(network.calls, [])
 })
 
@@ -247,6 +256,18 @@ test('the home address comes from the lease line and the session closes', async 
   const none = shellWith('udhcpc: no lease, failing')
   await assert.rejects(giveHomeAddress({host: BOX, connect: async () => none}), failsWith('no-lease'))
   assert.deepEqual([good.closed, none.closed], [1, 1])
+})
+
+test('the box gives its own MAC, with one command that changes nothing', async () => {
+  const run = []
+  const state = {closed: 0}
+  const macFrom = (output) => readBoxMac({host: BOX, connect: async () => ({
+    run: async (command) => { run.push(command); return {code: 0, output} },
+    close: () => { state.closed += 1 }})})
+  assert.equal(await macFrom('0C:56:5C:00:1A:2B\n'), '0c:56:5c:00:1a:2b')
+  assert.equal(await macFrom('cat: No such file or directory'), null)
+  assert.deepEqual(new Set(run), new Set(['cat /sys/class/net/eth0/address']))
+  assert.equal(state.closed, 2)
 })
 
 test('only an address in a network that a card had before is a home address', async () => {
@@ -355,4 +376,126 @@ test('the question stays calm, and only a real leftover names a restart', () => 
   assert.match(addressFromLastTime({address: BOX, platform: 'win32'}).advice,
     /choose Restart in Windows, not Shut down/)
   assert.doesNotMatch(addressFromLastTime({address: BOX, platform: 'darwin'}).advice, /Windows/)
+})
+
+test('only a Mac gets the Local Network step when the box is not seen', () => {
+  const adviceOn = (reason, platform) => reachFailure({reason, platform}).advice
+  for (const reason of ['not-here', 'hidden-not-here']) {
+    assert.match(adviceOn(reason, 'darwin'), /Local Network, turn on Freetvbox Installer/)
+    assert.doesNotMatch(adviceOn(reason, 'win32'), /Local Network|undefined/)
+    assert.doesNotMatch(adviceOn(reason, 'linux'), /Local Network|undefined/)
+  }
+})
+
+test('the words also work in the app window, which has no process', () => {
+  const {process: own} = globalThis
+  try {
+    globalThis.process = undefined
+    for (const reason of ['not-here', 'hidden-not-here']) assert.ok(reachFailure({reason}).advice)
+  } finally {
+    globalThis.process = own
+  }
+})
+
+const FIXED = '10.0.0.77'
+const EN7 = {id: 'en7', name: 'en7', isMain: false}
+const unplugged = (address, isUp = false, netmask = '255.255.255.0') =>
+  [{name: 'en7', address, netmask, isUp}]
+const fixedNetwork = (setting) => {
+  const network = pretendNetwork(setting)
+  const isAdded = () => network.calls.some((call) => call.startsWith('add'))
+  return {...network, probe: async ({host}) => host === HOME || (host === FIXED && isAdded())
+    ? {host, kind: 'service-mode'} : null}
+}
+
+test('an address left on an unplugged card that is down does not stop the connection', async () => {
+  for (const netmask of ['255.255.255.0', '255.255.255.252', '255.0.0.0']) {
+    const network = fixedNetwork({listed: unplugged('10.0.0.5', false, netmask)})
+    assert.equal((await reachBox({host: FIXED, ...network})).host, HOME)
+    assert.deepEqual(network.calls.slice(0, 3), ['ask', 'note 10.0.0.93', 'add en0 10.0.0.93'])
+  }
+})
+
+test('the second address is never one that an unplugged card still has', async () => {
+  const network = fixedNetwork({listed: unplugged('10.0.0.92')})
+  await reachBox({host: FIXED, ...network})
+  assert.equal(network.calls[2], 'add en0 10.0.0.93')
+})
+
+test('an unplugged card that still has its route is named before the question', async () => {
+  const network = fixedNetwork({listed: unplugged('10.0.0.5', true)})
+  await assert.rejects(reachBox({host: FIXED, ...network}), (error) => failsWith('other-card')(error) &&
+    /`en7` isn't connected, but it still has the address `10\.0\.0\.5`/.test(error.advice))
+  assert.deepEqual(network.calls, [])
+})
+
+test('an address on the card of the box is used, and one on another connected card is named', async () => {
+  const withBoth = {cards: async () => [EN0, EN7]}
+  const seenBy = (name) => async (card) => card.name === name ? ['0c:56:5c:00:1a:2b'] : []
+  const interfaces = {en0: [ipv4('192.168.1.20')], en7: [ipv4('10.0.0.5')]}
+  const direct = fixedNetwork({interfaces})
+  const found = {host: FIXED, kind: 'service-mode'}
+  assert.deepEqual(await reachBox({host: FIXED, ...direct, ...withBoth, macsNear: seenBy('en7'),
+    probe: async () => found}), {host: FIXED, found})
+  assert.deepEqual(direct.calls, [])
+  const other = fixedNetwork({interfaces})
+  await assert.rejects(reachBox({host: FIXED, ...other, ...withBoth, macsNear: seenBy('en0')}),
+    (error) => failsWith('other-card')(error) && /Pull out its cable/.test(error.advice) &&
+      !/Restart|ip addr del|Automatic|DHCP/.test(error.advice))
+  assert.deepEqual(other.calls, [])
+  const wide = fixedNetwork({interfaces: {...interfaces, en7: [ipv4('10.0.0.5', '255.0.0.0')]}})
+  assert.equal((await reachBox({host: FIXED, ...wide, ...withBoth, macsNear: seenBy('en0')})).host, HOME)
+})
+
+test('a home network in 10.0.0.x from the router is never called a leftover', async () => {
+  const network = fixedNetwork({interfaces: {en0: [ipv4('10.0.0.5')]}})
+  assert.deepEqual(await reachBox({host: FIXED, ...network}), {host: FIXED, found: null})
+  assert.deepEqual(network.calls, [])
+})
+
+test('the address of the box on this computer is named, on each kind of card', async () => {
+  for (const setting of [{listed: unplugged(FIXED)}, {listed: unplugged(FIXED, true)},
+    {interfaces: {en0: [ipv4('192.168.1.20'), ipv4(FIXED)]}}]) {
+    const network = fixedNetwork(setting)
+    await assert.rejects(reachBox({host: FIXED, ...network}), (error) =>
+      failsWith('own-address')(error) && /already has the address `10\.0\.0\.77`/.test(error.message))
+    assert.deepEqual(network.calls, [])
+  }
+})
+
+test('a list of addresses that cannot be read does not stop the connection', async () => {
+  const network = pretendNetwork()
+  assert.equal((await reachBox({host: BOX, ...network, listAddresses: async () => {
+    throw new Error('no list')
+  }})).host, HOME)
+})
+
+test('only another installer is called another installer', () => {
+  const entry = {name: 'Ethernet', address: '10.0.0.5', netmask: '255.255.255.0'}
+  const others = ['own-address', 'other-card', 'address-taken'].flatMap((reason) =>
+    ['win32', 'darwin', 'linux'].flatMap((platform) => [true, false].map((isConnected) =>
+      reachFailure({reason, ...entry, platform, isConnected, isHidden: !isConnected}))))
+  for (const {message, advice} of others) {
+    assert.doesNotMatch(`${message} ${advice}`, /Another installer|undefined/)
+  }
+  const removal = (platform) => reachFailure({reason: 'own-address', ...entry, platform}).advice
+  assert.match(removal('win32'), /choose Restart in Windows, not Shut down.*open `Ethernet`.*Automatic \(DHCP\)/)
+  assert.match(removal('darwin'), /restart this Mac.*Details › TCP\/IP/)
+  assert.match(removal('linux'), /`sudo ip addr del 10\.0\.0\.5\/24 dev Ethernet`/)
+})
+
+test('the log has no address and no name of a card when one is in the way', async (context) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'reach-log-'))
+  context.after(() => fs.rmSync(folder, {recursive: true, force: true}))
+  for (const [listed, reason] of [[[{...unplugged('10.0.0.5', true)[0], name: 'Sam cable'}], 'other-card'],
+    [[{...unplugged(FIXED)[0], name: 'Sam cable'}], 'own-address']]) {
+    const runLog = createRunLog({folder, version: '1.0.0'})
+    runLog.start('install')
+    await assert.rejects(runLog.run({name: 'connect', work: () => reachBox({host: FIXED,
+      ...fixedNetwork({listed}), cardKinds: async () => ['Wi-Fi'], trace: runLog.write})}), {code: reason})
+    const text = runLog.copyText()
+    assert.match(text, /own addresses in 10\.x: 1, on cards that are not connected: 1\./)
+    assert.match(text, new RegExp(`ended after .*: ${reason}: `))
+    assert.doesNotMatch(text, /Sam cable|10\.0\.0\./)
+  }
 })

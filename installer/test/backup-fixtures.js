@@ -120,5 +120,6 @@ export const BOX_TITLES = ['^Vera( ?[-:(].*)?$', '^What\\?( ?[-:(].*)?$', '\\bgr
 export const NEWER_BACKUP = changed((backup) => { backup.version = 2 })
 
 export const LEFT_OUT_SETTINGS = changed((backup) => {
-  Object.assign(backup.settings, {away_from_home: '1', share_tuners: '1', resolution: '1', picture_rate: '1'})
+  Object.assign(backup.settings, {away_from_home: '1', share_tuners: '1',
+    share_tuner_count: '4', resolution: '1', picture_rate: '1'})
 })

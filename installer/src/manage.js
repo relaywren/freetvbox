@@ -10,20 +10,23 @@ import {snapshotFetchData, planFetchImport, showFetchPlan, applyFetchImport}
 import {deleteKeptSets, listKeptSets} from './kept.js'
 import {laterSources} from './install-choices.js'
 import {bringAcross} from './bring-across.js'
-import {createClient} from './tvheadend.js'
+import {ADMIN_USERNAME, askTvheadend, createClient} from './tvheadend.js'
 import {redactSecrets} from './redact.js'
-import {boxAdminPassword} from './admin-login.js'
+import {boxAdminLogin} from './admin-login.js'
+import {showLoginReport} from './login-report.js'
 import {loadPayload, compatFiles} from './payload.js'
 import {assessCompatibility, checkLibrariesOnBox, readIdentity, FINGERPRINT_FILE}
   from './compat-check.js'
 import {buildFingerprint} from './compat.js'
+import {readBoxDetails} from './failure-report.js'
+import {runLibraryCheck} from './library-check.js'
 import {requireSameBox} from './same-box.js'
 import {canGoBackToFetch} from './back-to-fetch.js'
 import {withAdvice} from './ui.js'
 
 export const status = async ({host}) => {
   const freetvboxd = await freetvboxdStatus({host})
-  const tvheadend = await fetch(`http://${host}:9981/api/serverinfo`,
+  const tvheadend = await askTvheadend(`http://${host}:9981/api/serverinfo`,
     {signal: AbortSignal.timeout(5000)}).then((r) => r.status).catch(() => null)
   const state = freetvboxd?.mac ? await loadBoxState(freetvboxd.mac) : null
   return {
@@ -37,8 +40,8 @@ export const status = async ({host}) => {
   }
 }
 
-export const doctor = async ({host}) => {
-  const shell = await connectToBox({host})
+export const doctor = async ({host, connect = connectToBox}) => {
+  const shell = await connect({host})
   const report = {host, collected: new Date().toISOString()}
   report.box = await box.describeBox(shell)
   report.fingerprint = await box.fingerprint(shell)
@@ -47,21 +50,15 @@ export const doctor = async ({host}) => {
   for (const name of ['boot.log', 'boot.previous.log', 'dhcp.log']) {
     report[name] = (await shell.run(`tail -40 ${box.INSTALL_DIR}/${name} 2>/dev/null`)).output
   }
-  report.freetvboxdLog = (await shell.run(`tail -40 ${box.DATA_DIR}/freetvboxd.log 2>/dev/null ` +
-    `|| tail -40 ${box.DATA_DIR}/core.log 2>/dev/null ` +
-    `|| tail -40 ${box.DATA_DIR}/bridge.log 2>/dev/null`)).output
+  report.details = await readBoxDetails(shell)
   report.starts = await startLogs(shell)
-  for (const [name, path] of Object.entries(HISTORY_LOGS)) {
-    report[name] = (await shell.run(`tail -60 ${path} 2>/dev/null`)).output
-  }
+  report.updateLog = (await shell.run(`tail -60 ${box.INSTALL_DIR}/update.log 2>/dev/null`)).output
   report.wifiLog = (await shell.run(`tail -40 ${box.DATA_DIR}/wifi.log 2>/dev/null`)).output
   report.processes = (await shell.run('ps -ef | grep -vE "\\[|ps -ef"')).output
   shell.close?.()
   return redactSecrets(report)
 }
 
-const HISTORY_LOGS = {watchdogLog: `${box.DATA_DIR}/watchdog.log`,
-  updateLog: `${box.INSTALL_DIR}/update.log`}
 const START_LOGS = ['freetvboxd.log', 'freetvboxd.previous.log', 'freetvboxd.older.log']
 const START_LINES = 'FREETVBOXD (BOARD_INIT|PLAYER_START|DISPLAY_START|FRONTEND_INIT|TUNER|READY|VSYNC|OUTPUT|' +
   'CEC|STANDBY|POWER|UPDATE|HEALTH|WATCHDOG|RESTART|CRASH|UI (LAYER|SCREEN|FRAMEBUFFER|SAVED_LISTS))'
@@ -135,11 +132,15 @@ export const collectFingerprint = async ({host, ui}) => {
     const {hashes} = await box.fingerprint(shell)
     const environment = (await box.readEnvironment(shell)).values
     const identity = await readIdentity({shell, environment, tuners: described.tuners})
-    const {required, built} = compatFiles(await loadPayload().catch(() => null))
+    const {required, built, libraryCheck} = compatFiles(await loadPayload().catch(() => null))
     const symbols = required
       ? await ui.step('Check the box libraries', () => checkLibrariesOnBox({shell, required}))
       : null
-    return buildFingerprint({identity, hashes, symbols, installerBuilt: built})
+    const library = await ui.step('Check the box libraries keep their settings in place',
+      () => runLibraryCheck({shell, program: libraryCheck}))
+    const details = await readBoxDetails(shell)
+    return redactSecrets({...buildFingerprint({identity, hashes, symbols, library,
+      installerBuilt: built}), box: details})
   } finally {
     shell.close?.()
   }
@@ -155,21 +156,15 @@ export const savedFingerprints = async () => {
   return found.filter(Boolean)
 }
 
-const requireOwnBox = ({shell, expected, mac}) => {
-  try {
-    requireSameBox({expected, mac})
-  } catch (error) {
-    shell.close?.()
-    throw error
-  }
-}
-
 const onOwnBox = async ({host, mac: expected = null, ui, connect = connectToBox}, work) => {
   const shell = await ui.step(`Connect to the box at ${host}`, () => connect({host, ui}))
   try {
     const {mac} = await box.describeBox(shell)
-    requireOwnBox({shell, expected, mac})
+    requireSameBox({expected, mac})
     return await work({shell, mac})
+  } catch (error) {
+    await showLoginReport({error, shell, ui})
+    throw error
   } finally {
     shell.close?.()
   }
@@ -180,9 +175,7 @@ export const deleteKeptOnBox = ({ids, ...access}) => onOwnBox(access, ({shell, m
 
 export const laterSourcesOnBox = (access) => onOwnBox(access, async ({shell, mac}) => {
   const {host, ui} = access
-  const password = await ui.step('Read the TVHeadend login from the box',
-    () => boxAdminPassword({shell, mac}))
-  const client = createClient({url: `http://${host}:9981`, username: 'admin', password})
+  const client = await signedInClient({shell, mac, host, ui})
   const sources = await ui.step('Read the recordings and settings on the hard drive', async () =>
     laterSources({sets: await listKeptSets({shell, mac}), plan: await planFetchImport({shell, client})}))
   return {mac, sources}
@@ -192,10 +185,8 @@ export const bringInOnBox = async ({chosen, bring = bringAcross, restart = resta
   ...access}) => {
   const {host, ui} = access
   return onOwnBox(access, async ({shell, mac}) => {
-    const password = await ui.step('Read the TVHeadend login from the box',
-      () => boxAdminPassword({shell, mac}))
+    const client = await signedInClient({shell, mac, host, ui})
     await ui.step('Save a copy of the Fetch settings on the box', () => snapshotFetchData({shell}))
-    const client = createClient({url: `http://${host}:9981`, username: 'admin', password})
     const across = await bring({shell, client, ui, mac, chosen, isLater: true})
     if (!across.needsRestart) return {mac, across}
     const isRecording = await recordsNow({client}).catch(() => true)
@@ -204,31 +195,31 @@ export const bringInOnBox = async ({chosen, bring = bringAcross, restart = resta
   })
 }
 
+const signedInClient = async ({shell, mac, host, ui}) => {
+  const login = await ui.step('Read the TVHeadend login from the box',
+    () => boxAdminLogin({shell, mac}))
+  return createClient({url: `http://${host}:9981`, username: ADMIN_USERNAME, ...login})
+}
+
 const recordsNow = async ({client}) =>
   ((await client.call('dvr/entry/grid_upcoming?limit=5000')).entries ?? [])
     .some(({sched_status: status}) => status === 'recording')
 
-export const importFromFetch = async ({host, mac: expected = null, ui, options = {},
-  connect = connectToBox}) => {
-  const shell = await ui.step(`Connect to the box at ${host}`, () => connect({host, ui}))
-  const {mac} = await box.describeBox(shell)
-  requireOwnBox({shell, expected, mac})
-  const password = await ui.step('Read the TVHeadend login from the box',
-    () => boxAdminPassword({shell, mac}))
-  if (!options.dryRun) {
-    await ui.step('Save a copy of the Fetch settings on the box', () => snapshotFetchData({shell}))
-  }
-  const client = createClient({url: `http://${host}:9981`, username: 'admin', password})
-  const plan = await ui.step('Read the Fetch recordings and settings',
-    () => planFetchImport({shell, client, includeDeleted: options.includeDeleted}))
-  if (plan.source === 'none') throw new Error('No Fetch database or backup files on this box.')
-  showFetchPlan({ui, plan, redact: options.redact})
-  if (options.dryRun) {
-    shell.close?.()
-    return {dryRun: true}
-  }
-  const done = await applyFetchImport({shell, client, ui, plan, redact: options.redact,
-    fixImported: options.fixImported})
-  shell.close?.()
-  return done
-}
+export const importFromFetch = async ({options = {}, ...access}) => onOwnBox(access,
+  async ({shell, mac}) => {
+    const {host, ui} = access
+    const client = await signedInClient({shell, mac, host, ui})
+    if (!options.dryRun) {
+      await ui.step('Save a copy of the Fetch settings on the box',
+        () => snapshotFetchData({shell}))
+    }
+    const plan = await ui.step('Read the Fetch recordings and settings',
+      () => planFetchImport({shell, client, includeDeleted: options.includeDeleted}))
+    if (plan.source === 'none') {
+      throw new Error('No Fetch database or backup files on this box.')
+    }
+    showFetchPlan({ui, plan, redact: options.redact})
+    if (options.dryRun) return {dryRun: true}
+    return applyFetchImport({shell, client, ui, plan, redact: options.redact,
+      fixImported: options.fixImported})
+  })

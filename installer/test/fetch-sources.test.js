@@ -100,6 +100,21 @@ test('reads WebSQL through any opener with the prepare, get, all, and close call
   assert.equal(opened.length, 1)
 })
 
+test('a temporary folder that Windows keeps locked does not lose the tables', async (t) => {
+  const {rm} = fs
+  const folders = []
+  const fixture = await writeWebSqlFixture()
+  t.mock.method(fs, 'rm', async (folder) => {
+    folders.push(folder)
+    throw Object.assign(new Error('EBUSY: resource busy or locked'), {code: 'EBUSY'})
+  })
+  const tables = await parseWebSql(fixture)
+  t.mock.restoreAll()
+  await Promise.all(folders.map((folder) => rm(folder, {recursive: true, force: true})))
+  assert.equal(folders.length > 0, true)
+  assertFixtureTables(tables)
+})
+
 test('without SQLite the WebSQL read returns nothing, so the dump files are used', async () => {
   assert.equal(await parseWebSql(await writeWebSqlFixture(), {loadOpener: async () => null}), null)
 })
@@ -129,15 +144,23 @@ const bunInstalled = (() => {
   }
 })()
 
-test('the compiled installer runtime reads WebSQL with bun:sqlite', {skip: !bunInstalled && 'bun is not installed'},
+test('the compiled installer runtime reads WebSQL with bun:sqlite and leaves no statement open', {skip: !bunInstalled && 'bun is not installed'},
   async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'fetch-websql-bun-'))
     const file = path.join(directory, 'fetch.db')
     await fs.writeFile(file, await writeWebSqlFixture())
     const source = fileURLToPath(new URL('../src/fetch-sources.js', import.meta.url))
-    const script = `const {parseWebSql} = await import(${JSON.stringify(source)})
+    const script = `const {parseWebSql, sqliteOpener} = await import(${JSON.stringify(source)})
 const fs = await import('node:fs/promises')
-const tables = await parseWebSql(await fs.readFile(${JSON.stringify(file)}))
+const open = await sqliteOpener()
+const openStrictly = (file) => {
+  const database = open(file)
+  const close = database.close.bind(database)
+  database.close = () => close(true)
+  return database
+}
+const tables = await parseWebSql(await fs.readFile(${JSON.stringify(file)}),
+  {loadOpener: async () => openStrictly})
 console.log(JSON.stringify({...tables, guideTitles: [...tables.guideTitles].map(([key, titles]) => [key, [...titles]])}))`
     const output = execFileSync('bun', ['--eval', script], {encoding: 'utf8'})
     await fs.rm(directory, {recursive: true, force: true})

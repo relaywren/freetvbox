@@ -1,7 +1,9 @@
 #!/usr/bin/env node
+import path from 'node:path'
 import {parseArgs} from 'node:util'
 import {createUi} from '../src/ui.js'
-import {findBoxes} from '../src/discover.js'
+import {findEveryBox, isSavedBox, SILENT_WORDS} from '../src/silent-box.js'
+import {knownBoxes, STATE_ROOT} from '../src/state.js'
 import {describeInstalledBox} from '../src/check-command.js'
 import {install, READING_DRIVE} from '../src/install.js'
 import {status, doctor, check, bringInOnBox, importFromFetch, collectFingerprint, laterSourcesOnBox,
@@ -14,7 +16,9 @@ import {forgetKept} from '../src/kept.js'
 import {readBackupFile} from '../src/backup-file.js'
 import {SCAN_AGAIN, cameBackOf, hasMissingChannels, readyTitle} from '../src/came-back.js'
 import {connectToBox} from '../src/install.js'
-import {loadPayload} from '../src/payload.js'
+import {loadPayload, payloadVersion} from '../src/payload.js'
+import {createRunLog, finishAtExit, withRunLog} from '../src/run-log.js'
+import {tellLogFile} from '../src/reach-terminal.js'
 import {askSources} from '../src/ask-sources.js'
 import {RESTART_NOTE, hasSourceToOffer} from '../src/source-choice.js'
 import {bringInStopped, stoppedLineOf} from '../src/stopped-lines.js'
@@ -24,12 +28,15 @@ import {packagesNotice} from '../src/finish-words.js'
 import {weakChannelsNotice} from '../src/weak-channels.js'
 import {phoenixNotice, STICK_MESSAGE} from '../src/phoenix-dvr.js'
 import {chooseBox, finishSteps, showServiceModeSteps} from '../src/guide.js'
+import {findHiddenFromTerminal} from '../src/find-hidden-box.js'
 import {hasUnreachedBox, nearbyBoxLine, reachFromTerminal} from '../src/reach.js'
+import {DARK_TV, macEnd} from '../src/reach-words.js'
 
 const USAGE = `freetvbox: turn a Fetch Mighty into a self-contained 4-tuner TVHeadend recorder
 
 Usage:
-  freetvbox find                 List Fetch boxes on this network
+  freetvbox find                 List Fetch boxes on this network. If none shows up, look for one
+                                 in Service Mode, even when the TV is black
   freetvbox check   <address>    Check the model, chip, firmware, libraries, tuners and
                                  drive; change nothing
   freetvbox install [address]    Install, or repair and upgrade an existing install
@@ -118,12 +125,15 @@ const main = async () => {
   const {values, positionals} = readArguments()
   if (!values) return
   const [command, address, setId] = positionals
-  const ui = createUi({assumeYes: values.yes})
   if (!command || values.help) return console.log(USAGE)
+  const runLog = createRunLog({folder: path.join(STATE_ROOT, 'logs'),
+    version: await payloadVersion().catch(() => 'unknown')})
+  const plainUi = {...createUi({assumeYes: values.yes}), runLog}
+  const ui = withRunLog({ui: plainUi, runLog})
   const commands = {
     find: () => runFind({ui}),
     check: () => runCheck({ui, address: required(address), values}),
-    install: () => runInstall({ui, address, values}),
+    install: () => runInstall({ui, plainUi, address, values}),
     status: async () => console.log(JSON.stringify(await status({host: required(address)}), null, 2)),
     uninstall: async () => runUninstall({ui, values,
       address: await reachFromTerminal({host: address, ui})}),
@@ -143,28 +153,61 @@ const main = async () => {
     'import-recordings': () => runFetchImport({ui, address: required(address), values}),
   }
   if (!commands[command]) return console.log(USAGE)
+  if (!UNLOGGED.includes(command)) startRunLog({runLog, command, values})
   try {
-    await commands[command]()
+    await runLog.run({name: command, work: commands[command]})
   } catch (error) {
     ui.fail(error)
     const line = stoppedLineOf(error)
     if (line) ui.info(line)
     if (command === 'install' && !values.details) ui.info(DETAILS_HINT)
+    if (!['cancelled', 'stopped'].includes(error.code)) tellLogFile(ui)
     process.exitCode = 1
   }
 }
 
-const runFind = async ({ui}) => {
-  const boxes = await ui.step('Search this network for Fetch boxes', () => findBoxes())
-  if (!boxes.length) {
-    ui.warn('No boxes found.')
-    if (await hasUnreachedBox({boxes}).catch(() => false)) ui.info(nearbyBoxLine)
-    return showServiceModeSteps(ui)
-  }
-  ui.table(boxes.map((found) => [addressList(found), found.kind === 'installed'
-    ? `Freetvbox ${found.version || '(old version)'} installed, ${found.tuners} tuners, MAC ${found.mac || 'unknown'}`
-    : 'Service Mode (ready to install)']))
+const UNLOGGED = ['status']
+
+const startRunLog = ({runLog, command, values}) => {
+  runLog.start(command)
+  finishAtExit({runLog})
+  runLog.write(`command line, Node ${process.versions.node}, options: ` +
+    `${Object.keys(values).join(', ') || 'none'}`)
 }
+
+const runFind = async ({ui}) => {
+  const boxes = await ui.step('Search this network for Fetch boxes', () => findEveryBox())
+  if (!boxes.length) return runFindHidden({ui})
+  showBoxes({ui, boxes})
+}
+
+const runFindHidden = async ({ui}) => {
+  ui.warn('No boxes found.')
+  if ((await knownBoxes().catch(() => [])).length) ui.info(SAVED_BOX_LINE)
+  if (await hasUnreachedBox({boxes: []}).catch(() => false)) ui.info(nearbyBoxLine)
+  ui.title(DARK_TV.title)
+  ui.info(DARK_TV.text)
+  const boxes = await findHiddenFromTerminal({ui}).catch((error) => {
+    if (error.code !== 'cancelled') throw error
+    return []
+  })
+  if (!boxes.length) return showServiceModeSteps(ui)
+  ui.info(`To install Freetvbox, run "freetvbox install ${boxes.length > 1 ? '<address>'
+    : boxes[0].host}".`)
+}
+
+const SAVED_BOX_LINE = 'If Freetvbox is already on your box, check that the box is on. If it\'s ' +
+  'restarting, wait 2 minutes, then run this command again.'
+
+const showBoxes = ({ui, boxes}) => {
+  ui.table(boxes.map((found) => [addressList(found), found.kind === 'installed'
+    ? `Freetvbox ${found.version || '(old version)'} installed, ${found.isSilent
+      ? 'nothing shows on the TV' : `${found.tuners} tuners`}, MAC ${found.mac || 'unknown'}`
+    : `Service Mode (ready to install)${found.mac ? `, MAC ends in ${macEnd(found.mac)}` : ''}`]))
+  boxes.filter(({isSilent}) => isSilent).forEach(({host}) => ui.info(repairLine(host)))
+}
+
+const repairLine = (host) => `${SILENT_WORDS} To fix it, run "freetvbox install ${host}".`
 
 const addressList = (found) => found.addresses.length > 1
   ? found.addresses.map(({host, network}) => `${host} (${network})`).join(', ')
@@ -196,6 +239,7 @@ const runCheck = async ({ui, address: typedAddress, values}) => {
   if (facts.phoenix?.stick) ui.warn(`${STICK_MESSAGE} Take it out before you install.`)
   const notice = phoenixNotice(facts.phoenix)
   if (notice) ui.info(notice)
+  if (facts.installed && await isSavedBox({host: address})) ui.info(repairLine(address))
 }
 
 const storageRows = ({drive, freeGb, oldRecordings}) => drive
@@ -231,16 +275,19 @@ const runFingerprint = async ({ui, address}) => {
   console.log(JSON.stringify(saved.map(({fingerprint}) => fingerprint), null, 2))
 }
 
-const runInstall = async ({ui, address, values}) => {
+const runInstall = async ({ui, plainUi, address, values}) => {
   const backup = values.backup ? await readBackupFile(values.backup) : null
   const host = await reachFromTerminal({ui,
-    host: address || await chooseBox({ui, find: findBoxes, hasUnreachedBox})})
-  const steps = values.details ? ui : withStepNames({ui})
-  const result = await install({host, ui: steps, options: {region: values.region, timezone: values.timezone,
-    skipRecordingTest: values['skip-recording-test'], skipRebootTest: values['skip-reboot-test'],
-    skipImport: values['skip-import'], updateSource: values['update-source'],
-    strict: values.strict, backup, ignorePhoenixStick: values['ignore-phoenix-stick'],
-    skipInternetCheck: values['skip-internet-check']}})
+    host: address || await chooseBox({ui, find: findEveryBox, hasUnreachedBox,
+      findHidden: () => findHiddenFromTerminal({ui})})})
+  const steps = values.details ? ui
+    : withRunLog({ui: withStepNames({ui: plainUi}), runLog: ui.runLog})
+  const result = await install({host, ui: steps,
+    options: {region: values.region, timezone: values.timezone,
+      skipRecordingTest: values['skip-recording-test'], skipRebootTest: values['skip-reboot-test'],
+      skipImport: values['skip-import'], updateSource: values['update-source'],
+      strict: values.strict, backup, ignorePhoenixStick: values['ignore-phoenix-stick'],
+      skipInternetCheck: values['skip-internet-check']}})
   if (result.cancelled) return ui.info('Nothing was changed.')
   steps.finish?.()
   ui.title(readyTitle(cameBackOf({across: result.across, channels: result.summary.channels})))

@@ -151,7 +151,15 @@ const decisions = [
     {identity: passed, symbols: symbolsOk}, 'install-trial'],
   ['missing symbols stop', {identity: passed,
     symbols: {missing: [{library: '/l', symbol: 'x'}]}}, 'stop', 'symbols'],
-  ['an unchecked library stops', {identity: passed, symbols: null}, 'stop', 'symbols-unchecked'],
+  ['a list of functions that could not be read goes on to a trial boot',
+    {identity: passed, symbols: null}, 'install-trial'],
+  ['a proven mismatch stops', {identity: passed, symbols: symbolsOk,
+    library: {mismatch: 'channel_facts_too_short'}}, 'stop', 'library'],
+  ['a library check that did not run goes on to a trial boot', {identity: passed,
+    symbols: symbolsOk, library: {ran: false, mismatch: null}}, 'install-trial'],
+  ['a mismatch does not stop an update of a box that has Freetvbox', {identity: passed,
+    symbols: symbolsOk, library: {mismatch: 'channel_facts_too_short'}, isInstalled: true},
+  'install-trial'],
   ['a version that passed a trial boot before installs without a new trial',
     {identity: passed, accepted: true}, 'install-untested'],
 ]
@@ -163,6 +171,11 @@ for (const [name, input, verdict, reason] of decisions) {
     if (reason) assert.equal(decision.reason, reason)
   })
 }
+
+test('a proven mismatch is explained in plain words', () => {
+  assert.equal(stopReason({decision: {reason: 'library'}, identity: {factoryVersion: '1.0.1900'}}),
+    'Freetvbox doesn\'t work with the TV software on this box (factory version 1.0.1900).')
+})
 
 test('the trial gate needs a test recording with TV data', () => {
   assert.match(trialRecordingProblem(undefined), /did not run/)
@@ -281,13 +294,14 @@ test('a stopped trial tells whether the box was put back to Service Mode', () =>
 test('a failed trial keeps the tuner lines of the box log, each one once', async () => {
   const shown = []
   const shell = {run: async (command) => {
+    if (command.startsWith('readlink')) return {output: '.DTV_frontend_config.cfg_DVBT_mxl_4\n'}
     assert.match(command, /freetvboxd\.log/)
-    return {output: '.DTV_frontend_config.cfg_DVBT_mxl_4\n' +
-      'FREETVBOXD TUNE_FAILED TUNER=1 RC=-1\nFREETVBOXD TUNE_FAILED TUNER=1 RC=-1\n'}
+    return {output: 'FREETVBOXD GUIDE SERIES TITLE=Tuner Tales CHANNEL=x\nFREETVBOXD TUNE_FAILED TUNER=1 RC=-1\nFREETVBOXD TUNE_FAILED TUNER=1 RC=-1\n'}
   }}
   await showTunerLog({shell, ui: {info: (text) => shown.push(text)}})
   assert.equal(shown.length, 1)
   assert.match(shown[0], /cfg_DVBT_mxl_4/)
   assert.equal(shown[0].match(/TUNE_FAILED/g).length, 1)
+  assert.doesNotMatch(shown[0], /Tuner Tales/)
   await showTunerLog({shell: {run: async () => { throw new Error('gone') }}, ui: {info: assert.fail}})
 })

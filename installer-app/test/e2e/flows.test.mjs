@@ -258,6 +258,62 @@ test('Service Mode address: one question, then straight to Confirm at the home a
   }
 })
 
+test('a black TV: Find it for me asks once, then goes to Confirm at the home address', async () => {
+  const {page, close} = await launch({FREETVBOX_FAKE_EMPTY: '1', FREETVBOX_FAKE_NEARBY: '1'})
+  const find = async () => {
+    await click(page, 'find-hidden')
+    await page.waitForSelector('text=Let the installer find the box')
+    await page.waitForSelector('body:not(.is-settling)')
+  }
+  try {
+    await getReady(page)
+    await page.waitForSelector('text=Your box is on this network.')
+    await find()
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('text=Click Find it for me to try again.')
+    await find()
+    await page.click('.modal button[type="submit"]')
+    await page.waitForSelector('text=Install Freetvbox on this box?')
+    assert.match(await page.textContent('.facts'), /192\.0\.2\.40/)
+  } finally {
+    await close()
+  }
+})
+
+test('a failed search can be copied, and posted on GitHub in the browser', async () => {
+  const {app, page, close} = await launch({FREETVBOX_FAKE_EMPTY: '1', FREETVBOX_FAKE_NEARBY: '1',
+    FREETVBOX_FAKE_HIDDEN: '0'})
+  try {
+    await app.evaluate(({shell, clipboard}) => {
+      globalThis.kept = {links: [], copies: []}
+      shell.openExternal = async (link) => globalThis.kept.links.push(link)
+      clipboard.writeText = (text) => globalThis.kept.copies.push(text)
+    })
+    await getReady(page)
+    await page.waitForSelector('text=Your box is on this network.')
+    await click(page, 'find-hidden')
+    await page.waitForSelector('text=Let the installer find the box')
+    await page.waitForSelector('body:not(.is-settling)')
+    await page.click('.modal button[type="submit"]')
+    await page.fill('#address', '10.9.8.7')
+    await click(page, 'copy-details')
+    await page.waitForSelector('[data-action="copy-details"]:text("Copied")')
+    await click(page, 'post-on-github')
+    await page.waitForTimeout(200)
+    const {links, copies} = await app.evaluate(() => globalThis.kept)
+    assert.equal(copies.length, 2)
+    assert.match(copies[0], /^Log file: \S+-app\.log\nFreetvbox Installer .*\nComputer: .*\nStarted: /)
+    assert.match(copies[0], /chose begin\n.*screen before-you-start\n/)
+    assert.match(copies[0], /chose find-hidden\n.*search started\n[^]*chose answer\n[^]*search ended after [\d.]+ s: hidden-no-reply: /)
+    assert.doesNotMatch(copies[0], /10\.9\.8\.7/)
+    assert.equal(links.length, 1)
+    assert.match(links[0], /^https:\/\/github\.com\/furey\/freetvbox\/discussions\/new\?category=q-a&title=/)
+    if (process.env.FREETVBOX_E2E_LINK) await fs.writeFile(process.env.FREETVBOX_E2E_LINK, links[0])
+  } finally {
+    await close()
+  }
+})
+
 test('a Service Mode box reached through the other path still asks for the ownership tick',
   async () => {
     const {page, close} = await launch({FREETVBOX_FAKE_EMPTY: '1'})

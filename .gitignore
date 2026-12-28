@@ -39,3 +39,4 @@ docs/public/social/
 !web-app/tools/vue-compiler/**/dist/
 installer/receiver/receive-files
 recorder/freetvbox-recorder
+library-check/library-check

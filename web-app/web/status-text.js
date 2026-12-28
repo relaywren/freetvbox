@@ -12,6 +12,20 @@ export const signalSummary = (signal) => {
   return `Weak on ${weak.map(({name}) => name).join(' and ')}`
 }
 
+const LINK_LABELS = [['ethernet', 'Ethernet address'], ['wifi', 'Wi-Fi address']]
+
+export const addressRows = (network) => {
+  const rows = LINK_LABELS.filter(([link]) => network[link])
+    .map(([link, label]) => [label, linkAddressText(network[link])])
+  if (rows.length) return rows
+  return network.address ? [['Address', network.address]] : []
+}
+
+const linkAddressText = ({address, uses_fixed: usesFixed}) => {
+  if (!address) return 'Not connected'
+  return [address, usesFixed ? 'Fixed' : 'Automatic'].join(FACT_SEPARATOR)
+}
+
 export const signalRow = (group, clock, now = Date.now() / 1000) => ({
   key: group.frequency,
   names: keptWhole(group.names),

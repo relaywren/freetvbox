@@ -6,33 +6,34 @@
 #include <string.h>
 #include <sys/socket.h>
 #include "outside_stream.h"
+#include "outside_stream_rules.h"
 
 #define HOLD_REPLY "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\n"
 #define CHANNEL_QUERY "channel="
 #define APP_QUERY "&app=1"
-#define CHANNEL_LIMIT 128
+#define FULL_REPLY "HTTP/1.0 503 Service Unavailable\r\nContent-Type: text/plain\r\n\r\n"
+#define SEPARATOR ", "
 #define MESSAGE_LIMIT 160
 
 static pthread_mutex_t outside_lock = PTHREAD_MUTEX_INITIALIZER;
-static int held = -1;
-static char held_channel[CHANNEL_LIMIT];
-static int held_by_app;
+static struct outside_stream held[OUTSIDE_STREAM_LIMIT];
+static int held_count;
+static unsigned last_order;
 static int evicted_from_app;
 static char pending_message[MESSAGE_LIMIT];
 
+static int add_hold(int client, const char *channel, int in_app);
 static void wait_for_close(int client);
 static void forget_hold(int client);
 static int hex_value(char digit);
 
 void outside_stream_hold(int client, const char *path) {
-  char channel[CHANNEL_LIMIT];
+  char channel[OUTSIDE_STREAM_CHANNEL_LIMIT];
   outside_stream_channel_of(path, channel, sizeof channel);
-  pthread_mutex_lock(&outside_lock);
-  if (held >= 0) shutdown(held, SHUT_RDWR);
-  held = client;
-  snprintf(held_channel, sizeof held_channel, "%s", channel);
-  held_by_app = strstr(path, APP_QUERY) != NULL;
-  pthread_mutex_unlock(&outside_lock);
+  if (add_hold(client, channel, strstr(path, APP_QUERY) != NULL)) {
+    send(client, FULL_REPLY, strlen(FULL_REPLY), MSG_NOSIGNAL);
+    return;
+  }
   printf("FREETVBOXD OUTSIDE_STREAM START CHANNEL=%s\n", channel);
   if (send(client, HOLD_REPLY, strlen(HOLD_REPLY), MSG_NOSIGNAL) > 0) wait_for_close(client);
   forget_hold(client);
@@ -41,20 +42,25 @@ void outside_stream_hold(int client, const char *path) {
 
 int outside_stream_active(void) {
   pthread_mutex_lock(&outside_lock);
-  const int active = held >= 0;
+  const int active = held_count > 0;
   pthread_mutex_unlock(&outside_lock);
   return active;
 }
 
-int outside_stream_evict(enum outside_stream_reason reason) {
+int outside_stream_evict(enum outside_stream_reason reason, const cJSON *subscriptions) {
+  int chosen[OUTSIDE_STREAM_LIMIT] = {0};
   pthread_mutex_lock(&outside_lock);
-  const int evicted = held >= 0;
-  if (evicted) {
-    evicted_from_app = held_by_app;
-    shutdown(held, SHUT_RDWR);
-    printf("FREETVBOXD OUTSIDE_STREAM EVICT CHANNEL=%s FOR=%s\n", held_channel,
+  const int evicted = outside_streams_choose(held, held_count, subscriptions, chosen);
+  int by_app = 0;
+  for (int i = 0; i < held_count; i++) {
+    if (!chosen[i]) continue;
+    held[i].stopping = 1;
+    by_app |= held[i].in_app;
+    shutdown(held[i].client, SHUT_RDWR);
+    printf("FREETVBOXD OUTSIDE_STREAM EVICT CHANNEL=%s FOR=%s\n", held[i].channel,
       reason == OUTSIDE_STREAM_FOR_TV ? "TV" : "RECORDING");
   }
+  if (evicted) evicted_from_app = by_app;
   pthread_mutex_unlock(&outside_lock);
   return evicted;
 }
@@ -67,12 +73,20 @@ void outside_stream_note(enum outside_stream_reason reason) {
   pthread_mutex_unlock(&outside_lock);
 }
 
-int outside_stream_channel(char *out, size_t size) {
+void outside_stream_channels(int in_app, char *out, size_t size) {
+  size_t used = 0;
+  out[0] = 0;
   pthread_mutex_lock(&outside_lock);
-  snprintf(out, size, "%s", held >= 0 ? held_channel : "");
-  const int in_app = held >= 0 && held_by_app;
+  for (int i = 0; i < held_count; i++) {
+    if (!held[i].in_app != !in_app) continue;
+    const size_t needed = strlen(held[i].channel) + (used ? strlen(SEPARATOR) : 0);
+    if (used && used + needed >= size) break;
+    const int written = snprintf(out + used, size - used, "%s%s", used ? SEPARATOR : "",
+      held[i].channel);
+    used += written > 0 ? (size_t)written : 0;
+    if (used >= size) break;
+  }
   pthread_mutex_unlock(&outside_lock);
-  return in_app;
 }
 
 int outside_stream_take_message(char *out, size_t size) {
@@ -99,6 +113,18 @@ void outside_stream_channel_of(const char *path, char *out, size_t size) {
   out[used] = 0;
 }
 
+static int add_hold(int client, const char *channel, int in_app) {
+  pthread_mutex_lock(&outside_lock);
+  const int full = held_count == OUTSIDE_STREAM_LIMIT;
+  if (!full) {
+    struct outside_stream *hold = &held[held_count++];
+    *hold = (struct outside_stream){.client = client, .in_app = in_app, .order = ++last_order};
+    snprintf(hold->channel, sizeof hold->channel, "%s", channel);
+  }
+  pthread_mutex_unlock(&outside_lock);
+  return full;
+}
+
 static void wait_for_close(int client) {
   char ignored[64];
   for (;;) {
@@ -111,9 +137,11 @@ static void wait_for_close(int client) {
 
 static void forget_hold(int client) {
   pthread_mutex_lock(&outside_lock);
-  if (held == client) {
-    held = -1;
-    held_channel[0] = 0;
+  int at = 0;
+  while (at < held_count && held[at].client != client) at++;
+  if (at < held_count) {
+    held_count--;
+    memmove(&held[at], &held[at + 1], sizeof held[0] * (size_t)(held_count - at));
   }
   pthread_mutex_unlock(&outside_lock);
 }

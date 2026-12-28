@@ -24,6 +24,7 @@ embed_script() {
 embed_script boot_script boot-hook/boot.sh > build/generated/boot_script.c
 embed_script uninstall_script boot-hook/uninstall.sh > build/generated/uninstall_script.c
 embed_script update_script boot-hook/update.sh > build/generated/update_script.c
+embed_script dhcp_script boot-hook/udhcpc.script > build/generated/dhcp_script.c
 embed_script log_cap_script freetvboxd/log-cap.sh > build/generated/log_cap_script.c
 sh tools/licences.sh build/licences
 node tools/embed-licences.mjs build/licences build/generated/licences.c
@@ -53,7 +54,7 @@ flags="-std=gnu11 -Wall -Wextra -Werror -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=
   -marm -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=hard \
   -DLV_CONF_INCLUDE_SIMPLE -I/v/ui -I/v/third-party/lvgl -I/v/third-party -I/v/build/generated -I/v/freetvboxd -I/v/freetvbox-games"
 sources="/v/freetvboxd/*.c /v/ui/ui*.c /v/freetvboxd/cjson/cJSON.c /v/freetvboxd/lodepng/lodepng.c /v/freetvbox-games/jpeg_decode.c \
-  /v/build/generated/fonts.c /v/build/generated/boot_script.c /v/build/generated/uninstall_script.c /v/build/generated/update_script.c /v/build/generated/log_cap_script.c /v/build/generated/games_runner_hash.c /v/build/generated/media_helper_hash.c /v/build/generated/sound_clips.c /v/build/generated/game_music.c /v/build/generated/kids_intro_clips.c /v/build/generated/licences.c /v/build/generated/game_art_files.c /v/build/generated/game_art_pack_table.c"
+  /v/build/generated/fonts.c /v/build/generated/boot_script.c /v/build/generated/uninstall_script.c /v/build/generated/update_script.c /v/build/generated/dhcp_script.c /v/build/generated/log_cap_script.c /v/build/generated/games_runner_hash.c /v/build/generated/media_helper_hash.c /v/build/generated/sound_clips.c /v/build/generated/game_music.c /v/build/generated/kids_intro_clips.c /v/build/generated/licences.c /v/build/generated/game_art_files.c /v/build/generated/game_art_pack_table.c"
 objects=
 for source in $sources; do objects="$objects /v/build/arm/freetvboxd-obj/$(echo $source | tr / _).o"; done
 printf "%s\n" $sources | xargs -P "$(nproc)" -n 1 sh -c "$cc $flags -c \"\$1\" -o /v/build/arm/freetvboxd-obj/\$(echo \"\$1\" | tr / _).o" sh
@@ -68,5 +69,8 @@ cd /v/freetvboxd
 arm-linux-gnueabihf-readelf -h freetvboxd | grep -E "Flags:"
 arm-linux-gnueabihf-readelf -d freetvboxd | grep NEEDED | sed "s/.*library: //" | tr "\n" " "; echo
 arm-linux-gnueabihf-nm -D --undefined-only freetvboxd | grep -E "@GLIBC_2\.(19|2[0-9]|3[0-9])|__isoc23|64@" && { echo "ERROR: symbol newer than glibc 2.18"; exit 1; } || true
+arm-linux-gnueabihf-readelf -rW freetvboxd | grep R_ARM_COPY | grep -vE " (stdout|stderr|stdin)@GLIBC" && { echo "ERROR: the program holds its own copy of data from a library of the box"; exit 1; } || true
+arm-linux-gnueabihf-nm -D --undefined-only freetvboxd | grep " w " | grep -vE " (__gmon_start__|_ITM_[A-Za-z]+|__cxa_finalize|_Jv_RegisterClasses)(@|$)" && { echo "ERROR: a weak function can be missing on the box, and the check for it is always true here: use maker_function"; exit 1; } || true
+arm-linux-gnueabihf-nm -D --defined-only freetvboxd | grep -q " T BHDM_HDCP_GetHdcpVersion$" || { echo "ERROR: libnexus would use its own HDCP version check"; exit 1; }
 arm-linux-gnueabihf-nm -D --undefined-only freetvboxd | grep GLIBC | sed "s/.*@//" | sort | uniq -c
 '

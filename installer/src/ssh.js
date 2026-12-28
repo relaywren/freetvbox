@@ -23,6 +23,9 @@ const HOST_KEY_ALGORITHMS = {
 
 export const knownHostsFileFor = (keyFile) => path.join(path.dirname(keyFile), 'known_hosts')
 
+export const knowsHost = ({host, keyFile, port = SSH_PORT}) =>
+  hostKeyTypes({file: knownHostsFileFor(keyFile), host, port}).length > 0
+
 export const openSshShell = async ({host, keyFile, port = SSH_PORT}) => {
   const target = {host, port, keyFile}
   const streams = new Set()

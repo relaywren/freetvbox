@@ -1,6 +1,7 @@
 import {reachBox, hasUnreachedBox} from '../../installer/src/reach.js'
+import {findHiddenBoxes} from '../../installer/src/find-hidden-box.js'
 import {createNote} from '../../installer/src/reach-note.js'
-import {findBoxes, probeHost} from '../../installer/src/discover.js'
+import {findEveryBox, probeEveryBox} from '../../installer/src/silent-box.js'
 import {install, findBoxAgain, requireInstallable, connectToBox} from '../../installer/src/install.js'
 import {bringInOnBox, check, deleteKeptOnBox, setUpEmptyDrive} from '../../installer/src/manage.js'
 import {uninstall} from '../../installer/src/uninstall.js'
@@ -18,10 +19,12 @@ import {requireStickOut} from '../../installer/src/phoenix-dvr.js'
 export const reachCore = {
   hasUnreachedBox,
   leftoverAddress: () => createNote().leftover(),
-  reachBox: (args) => reachBox({...args, inWindow: true})
+  reachBox: (args) => reachBox({...args, inWindow: true}),
+  findHiddenBoxes: (args) => findHiddenBoxes({...args, inWindow: true})
 }
 
-export const realCore = {findBoxes, probeHost, check, requireInstallable, install, uninstall,
+export const realCore = {findBoxes: findEveryBox, probeHost: probeEveryBox, check,
+  requireInstallable, install, uninstall,
   findBoxAgain, connectToBox, labelBoxes, readInstallSources, requireStickOut,
   setUpEmptyDrive, readBoxFacts, bringInOnBox, deleteKeptOnBox, followUninstall, findReturnedBoxes,
   cleanUpComputer, goBackToFetch, forgetUnfinishedInstall, noteUnfinishedInstall, unfinishedInstall}

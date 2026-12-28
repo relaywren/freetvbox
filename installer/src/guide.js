@@ -1,7 +1,8 @@
 import net from 'node:net'
 import {tvStep} from './finish-words.js'
-import {NEARBY_BOX} from './reach-words.js'
-import {DANGER, REMOTE_QUESTION, REMOTES, SERVICE_SCREEN, TRY_AGAIN_LINE}
+import {DARK_TV, macEnd, NEARBY_BOX} from './reach-words.js'
+import {tellLogFile} from './reach-terminal.js'
+import {DANGER, REMOTE_QUESTION, REMOTES, SERVICE_SCREEN, STAYS_BLACK, TRY_AGAIN_LINE}
   from './service-mode-words.js'
 
 export const PLUG_IN_STEPS = [
@@ -15,12 +16,16 @@ export const serviceModeSteps = (remote) => [
   'Switch the box off and on at the wall.',
   'Wait for "Welcome to Fetch" on the TV. You then have 14 seconds for the keys.',
   ...remote.steps,
-  `The box restarts, and the TV shows the ${SERVICE_SCREEN}, in Chinese.`,
+  `The box restarts, and the TV shows the ${SERVICE_SCREEN}, in Chinese. ${STAYS_BLACK}`,
 ]
 
 export const EARLIER_INSTALL_STEP = 'Check this network for a box from an earlier install'
 
 const ADDRESS_PLACE = 'The IP address is at the top right of the Service Mode screen.'
+
+const FIND_WORD = 'find'
+
+const BLACK_TV_LINE = `${DARK_TV.title} Type "${FIND_WORD}" and the installer looks for the box.`
 
 export const NOT_FOUND_TIPS = [
   'Check that the network cable goes from the box to your router, and that this computer is ' +
@@ -55,9 +60,10 @@ const numbered = (steps) => steps.map((text, index) => `${index + 1}. ${text}`)
 
 const plainQuotes = (text) => text.replaceAll('’', '\'')
 
-export const chooseBox = async ({ui, find, hasUnreachedBox = async () => false}) => {
+export const chooseBox = async ({ui, find, hasUnreachedBox = async () => false,
+  findHidden = async () => []}) => {
   showServiceModeSteps(ui, await askForRemote(ui))
-  await ui.pause(`Press Enter when the TV shows the ${SERVICE_SCREEN}.`)
+  await ui.pause(`Press Enter when the TV shows the ${SERVICE_SCREEN}, or stays black.`)
   for (let searches = 1; ; searches += 1) {
     const boxes = uniqueBoxes(await ui.step(EARLIER_INSTALL_STEP, () => find()))
     if (boxes.length === 1) {
@@ -65,19 +71,31 @@ export const chooseBox = async ({ui, find, hasUnreachedBox = async () => false})
       return boxes[0].host
     }
     if (boxes.length > 1) return pickOne({ui, boxes})
-    if (!ui.interactive()) throw noBoxFound()
-    if (await hasUnreachedBox({boxes}).catch(() => false)) ui.info(NEARBY_BOX.message)
+    const isNear = await hasUnreachedBox({boxes}).catch(() => false)
+    if (!ui.interactive()) {
+      if (!isNear || !ui.canAnswer()) throw noBoxFound()
+      return pickOne({ui, boxes: await findHidden()})
+    }
+    if (isNear) ui.info(NEARBY_BOX.message)
     if (searches > 1) NOT_FOUND_TIPS.forEach((text) => ui.info(`- ${text}`))
     ui.info(ADDRESS_PLACE)
+    ui.info(BLACK_TV_LINE)
     const typed = await askForAddress(ui)
-    if (typed) return typed
+    if (typed === FIND_WORD) {
+      const hidden = await tryHidden({ui, findHidden})
+      if (hidden.length) return pickOne({ui, boxes: hidden})
+    } else if (typed) return typed
   }
 }
 
 export const describeBox = (found) => {
-  if (found.kind !== 'installed') return `${found.host}: Fetch box in Service Mode, ready to install`
+  if (found.kind !== 'installed') {
+    return `${found.host}: Fetch box in Service Mode, ready to install${
+      found.mac ? ` (MAC ends in ${macEnd(found.mac)})` : ''}`
+  }
   const name = found.version ? `Freetvbox ${found.version}` : 'Freetvbox'
-  return `${found.host}: ${name} already installed (install again to repair or update)`
+  const state = found.isSilent ? 'installed, but nothing shows on the TV' : 'already installed'
+  return `${found.host}: ${name} ${state} (install again to repair or update)`
 }
 
 export const uniqueBoxes = (boxes) => boxes.filter((found, index) =>
@@ -99,15 +117,25 @@ export const finishSteps = ({address, remoteLearnt = true, welcomeWaits = false,
       'Wi-Fi on the TV.'],
 ]
 
+const tryHidden = ({ui, findHidden}) => findHidden().catch((error) => {
+  if (error.code === 'stopped' || !error.advice) throw error
+  ui.warn(error.message)
+  ui.info(error.advice)
+  tellLogFile(ui)
+  return []
+})
+
 const askForAddress = async (ui) => {
   for (;;) {
     const answer = await ui.ask('Type the IP address from the TV, or press Enter to look again: ')
     if (!answer || net.isIPv4(answer)) return answer
+    if (answer.toLowerCase() === FIND_WORD) return FIND_WORD
     ui.warn(`"${answer}" is not an IP address. Type the four numbers from the TV, with dots.`)
   }
 }
 
 const pickOne = async ({ui, boxes}) => {
+  if (boxes.length === 1) return boxes[0].host
   if (!ui.interactive()) throw severalBoxes()
   ui.info('More than one box found:')
   boxes.forEach((found, index) => ui.info(`${index + 1}. ${describeBox(found)}`))

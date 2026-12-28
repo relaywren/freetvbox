@@ -1,6 +1,6 @@
 import {renderParts, isQuietSearch, searchLine, DRIVE_STEPS, INSTALL_STEPS, INSTALLED_STEPS} from './views.js'
 import {fixtures} from './fixtures.js'
-import {stayedAddress} from '../../../installer/src/reach-words.js'
+import {DARK_TV, SEVERAL_BOXES, stayedAddress} from '../../../installer/src/reach-words.js'
 import {answersFor, firstSource, firstTicks, hasSourceToOffer, sourceNote, sourceRows}
   from '../../../installer/src/source-choice.js'
 import {nameButton} from '../advice.js'
@@ -101,6 +101,7 @@ const focusOverlay = (mark) => {
 }
 
 const closeOverlay = () => {
+  if (state.ownershipOpen || state.prompt) bridge.note({action: 'escape'})
   if (state.ownershipOpen) return update({ownershipOpen: false})
   if (!state.prompt || state.prompt.kind === 'choose') return
   answerPrompt(state.prompt.kind === 'confirm' ? false : null)
@@ -178,6 +179,7 @@ const update = (changes) => {
 const go = (screen, changes = {}) => {
   if (screen === 'start') nextVisit()
   if (state.prompt) dismiss(state.prompt)
+  if (screen !== state.screen) bridge.note({screen})
   update({prompt: null, ownershipOpen: false, stopping: false, goingBack: false, ...changes, screen})
   document.querySelector('#view').scrollTop = 0
   flashScrollBar()
@@ -212,7 +214,7 @@ const askingVisit = () => {
 
 const search = async () => {
   const visit = nextVisit()
-  update({searching: true, notice: null, addressNotice: null, isAddressOpen: false, isNearby: false,
+  update({searching: true, notice: null, addressNotice: null, hiddenNotice: null, isAddressOpen: false, isNearby: false,
     cleaned: false})
   const {boxes} = await bridge.findBoxes()
   if (visit !== state.visit) return
@@ -260,11 +262,12 @@ const showOwnBoxes = async ({merged, known, visit}) => {
 }
 
 const NO_FREETVBOX_NOTICE = {kind: 'plain', title: 'No box with Freetvbox on this network.',
-  text: 'Check that the box is on. If the TV shows “Uninstall stopped”, plug a network cable ' +
+  text: 'Check that the box is on. If the TV is black, wait 2 minutes, then click Search again. ' +
+    'If the TV shows “Uninstall stopped”, plug a network cable ' +
     'into the box, then click Search again. If the TV shows the Fetch software, Freetvbox is ' +
     'already gone.'}
 
-const noticeOf = ({kind, words}) => ({kind, title: words.message, text: words.advice})
+const noticeOf = ({kind, words, hasLog}) => ({kind, title: words.message, text: words.advice, hasLog})
 
 const sameMac = (left, right) => Boolean(left && right) &&
   left.toLowerCase() === right.toLowerCase()
@@ -276,7 +279,7 @@ const connect = async (address) => {
   if (state.checking) return
   const visit = askingVisit()
   update({address, searching: false, checking: true, reaching: 'connecting', connecting: null,
-    notice: null})
+    notice: null, hiddenNotice: null})
   const reply = await reachOrConnect(address)
   const isCancelled = state.reaching === 'cancelling'
   Object.assign(state, {connecting: null, reaching: null,
@@ -293,10 +296,10 @@ const connect = async (address) => {
   if (reply.error === 'not-reached') {
     const isPlain = ['cancelled', 'stopped'].includes(reply.reason)
     return failConnect(noticeOf({kind: isPlain ? 'plain' : 'error',
-      words: {message: reply.failure.message, advice: reply.failure.advice}}))
+      words: {message: reply.failure.message, advice: reply.failure.advice}, hasLog: reply.hasLog}))
   }
   if (reply.error) {
-    return failConnect(isCancelled ? CANCELLED_NOTICE : {kind: 'error',
+    return failConnect(isCancelled ? CANCELLED_NOTICE : {kind: 'error', hasLog: reply.hasLog,
       title: `No reply from \`${address}\`.`, text: 'Check the address on the TV and that the ' +
         'box has its network cable in. Then click Connect again.'})
   }
@@ -307,6 +310,39 @@ const connect = async (address) => {
   const isWrongPath = state.flow === 'manage' && reply.box.kind === 'service-mode'
   return isWrongPath ? update({notice}) : continueWithBox({notice})
 }
+
+const findHidden = async () => {
+  if (state.checking) return
+  const visit = askingVisit()
+  update({searching: false, checking: true, reaching: 'connecting', isFinding: true,
+    connecting: null, notice: null, addressNotice: null, hiddenNotice: null})
+  const reply = await bridge.findHiddenBoxes()
+  const isCancelled = state.reaching === 'cancelling'
+  Object.assign(state, {connecting: null, reaching: null, isFinding: false,
+    leftoverAddress: (await bridge.leftoverAddress()).address})
+  if (visit !== state.visit) return
+  const hiddenNotice = hiddenNoticeOf({reply, isCancelled})
+  if (hiddenNotice) return update({checking: false, hiddenNotice})
+  const boxes = mergeBoxes(reply.boxes, state.boxes ?? [])
+  update({checking: false, address: '', isAddressOpen: false, boxes, chosen: reply.boxes[0].host})
+  const notice = reply.isLeftover
+    ? noticeOf({kind: 'warning', words: stayedAddress(state.platform)}) : null
+  return reply.boxes.length > 1 ? update({notice: 
+    notice ?? noticeOf({kind: 'plain', words: SEVERAL_BOXES})})
+    : continueWithBox({notice})
+}
+
+const hiddenNoticeOf = ({reply, isCancelled}) => {
+  if (reply.error === 'already-reaching') return forFinding(BUSY_NOTICE)
+  if (reply.error) {
+    return noticeOf({kind: ['cancelled', 'stopped'].includes(reply.reason) ? 'plain' : 'error',
+      words: reply.failure, hasLog: reply.hasLog})
+  }
+  return isCancelled ? forFinding(CANCELLED_NOTICE) : null
+}
+
+const forFinding = (notice) => ({...notice,
+  text: notice.text.replace('Connect', DARK_TV.button)})
 
 const failConnect = (addressNotice) => {
   update({checking: false, addressNotice})
@@ -703,6 +739,7 @@ const ACTIONS = {
   },
   search: () => search(),
   'cancel-connect': () => cancelConnect(),
+  'find-hidden': () => findHidden(),
   'show-address': () => {
     update({isAddressOpen: true})
     document.querySelector('#address')?.focus()
@@ -753,9 +790,10 @@ const ACTIONS = {
     search()
   },
   'copy-details': async (button) => {
-    await bridge.copyDetails()
+    await bridge.copyDetails({hasResult: ['done', 'bring-in-done'].includes(state.screen)})
     button.textContent = 'Copied'
   },
+  'post-on-github': () => bridge.postOnGithub(),
   'open-newest': () => bridge.openLink({name: 'newest'}),
   help: () => bridge.openLink({name: 'help'}),
   command: () => bridge.openLink({name: 'command'}),
@@ -798,7 +836,8 @@ const goBackToFetch = async () => {
 
 const FRESH = {ownershipTicked: false, boxes: [], chosen: null, box: null, boxFacts: null, facts: null, notice: null,
   address: '', failed: false, searching: false, checking: false, cleaned: false,
-  reaching: null, addressNotice: null, isAddressOpen: false, isNearby: false}
+  reaching: null, isFinding: false, addressNotice: null, hiddenNotice: null, isAddressOpen: false,
+  isNearby: false}
 
 const goBack = () => {
   nextVisit()
@@ -828,6 +867,7 @@ const listen = () => {
     const button = event.target.closest('[data-action], [data-answer]')
     if (!button || button.disabled || state.settling) return
     if (event.detail > 1 && !button.matches('.choice, .music-toggle')) return
+    noteButton(button)
     if (button.dataset.answer === 'cancel') return answerPrompt(null)
     if (button.dataset.answer) return answerPrompt(button.dataset.answer === 'yes')
     ACTIONS[button.dataset.action]?.(button)
@@ -846,11 +886,15 @@ const listen = () => {
     event.preventDefault()
     if (state.settling) return
     const form = event.target
+    bridge.note({action: form.dataset.form === 'connect' ? 'connect' : 'answer'})
     if (form.dataset.form === 'connect') return connect(form.elements.address.value.trim())
     if (form.dataset.form === 'prompt') answerPrompt(promptAnswer(form))
   })
   bridge.onRunEvent(onRunEvent)
 }
+
+const noteButton = ({dataset: {action, answer, choice, option}}) =>
+  bridge.note({action: action ?? `answer-${answer}`, choice: choice ?? option})
 
 const startApp = async () => {
   const info = await bridge.appInfo()
@@ -858,9 +902,19 @@ const startApp = async () => {
     musicMuted: loadHoldMusicMuted(musicStorage)})
   listen()
   render()
+  reportFirstPaint()
   setInterval(tick, TICK_MS)
   const {address} = await bridge.leftoverAddress()
   if (address) update({leftoverAddress: address})
+}
+
+const reportFirstPaint = () => {
+  const observer = new PerformanceObserver((list) => {
+    if (!list.getEntriesByName('first-contentful-paint').length) return
+    observer.disconnect()
+    bridge.windowDrawn()
+  })
+  observer.observe({type: 'paint', buffered: true})
 }
 
 const showFixture = () => {

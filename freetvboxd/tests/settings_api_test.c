@@ -85,6 +85,12 @@ static void test_choices_match_the_tv(void) {
   const char *test = "choices";
   struct settings_patch patch;
   char problem[200] = "";
+  expect(parse("{\"share_tuner_count\":5}", &patch, problem) == SETTINGS_PATCH_BAD, test,
+    "5 shared tuners");
+  expect(!strcmp(problem, "share_tuner_count must be one of 1, 2, 3, 4"), test,
+    "shared tuner choices listed");
+  expect(parse("{\"share_tuner_count\":4}", &patch, problem) == SETTINGS_PATCH_OK &&
+    patch.chosen.values[SETTING_SHARE_TUNER_COUNT] == 4, test, "4 shared tuners");
   expect(parse("{\"clock\":13}", &patch, problem) == SETTINGS_PATCH_BAD, test, "13 hour clock");
   expect(!strcmp(problem, "clock must be one of 12, 24"), test, "clock choices listed");
   expect(parse("{\"record_start_early\":3}", &patch, problem) == SETTINGS_PATCH_BAD, test,
@@ -240,7 +246,7 @@ static void test_tv_only(void) {
   const char *locked[] = {
     "{\"away_from_home\":true}", "{\"dlna_sharing\":true}", "{\"app_login\":true}",
     "{\"resolution\":\"720p\"}", "{\"picture_rate\":60}", "{\"wifi\":\"Home\"}", "{\"bluetooth\":true}",
-    "{\"remote_learning\":true}",
+    "{\"remote_learning\":true}", "{\"ip_address\":\"192.168.1.60\"}",
   };
   for (size_t i = 0; i < sizeof locked / sizeof locked[0]; i++) {
     expect(parse(locked[i], &patch, problem) == SETTINGS_PATCH_TV_ONLY, test, locked[i]);
