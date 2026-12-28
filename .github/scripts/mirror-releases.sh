@@ -11,6 +11,9 @@ set -euo pipefail
 UPSTREAM="${UPSTREAM:-furey/freetvbox}"
 FORK="${FORK:-relaywren/freetvbox}"
 UPSTREAM_GIT="${UPSTREAM_GIT:-https://github.com/$UPSTREAM.git}"
+# Where tags are pushed. The workflow points this at SSH when MIRROR_DEPLOY_KEY is
+# set, because its own token can't push a tag whose workflows differ from main's.
+TAG_REMOTE="${TAG_REMOTE:-origin}"
 WORK="${WORK:-$(mktemp -d)}"
 problems=0
 
@@ -30,10 +33,10 @@ mirror_tags() {
   on_fork=$(git ls-remote --tags origin) || return 1
   while read -r tag; do
     grep -qE "refs/tags/${tag//./\\.}\$" <<<"$on_fork" && continue
-    if git push --quiet origin "refs/upstream-tags/$tag:refs/tags/$tag"; then
+    if git push --quiet "$TAG_REMOTE" "refs/upstream-tags/$tag:refs/tags/$tag"; then
       echo "tag $tag: added"
     else
-      warn "tag $tag could not be pushed. If upstream changed its workflows, press Sync fork, then run this again."
+      warn "tag $tag could not be pushed. If upstream changed its workflows, add the MIRROR_DEPLOY_KEY secret or press Sync fork, then run this again."
     fi
   done < <(git for-each-ref --format='%(refname:lstrip=2)' refs/upstream-tags)
 }

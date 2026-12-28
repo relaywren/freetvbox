@@ -28,6 +28,17 @@ jobs:
       - name: Mirror tags and releases
         env:
           GH_TOKEN: ${{ github.token }}
+          MIRROR_DEPLOY_KEY: ${{ secrets.MIRROR_DEPLOY_KEY }} # optional, only pushes tags
         run: |
           gh auth setup-git
+          if [ -n "$MIRROR_DEPLOY_KEY" ]; then
+            key="$RUNNER_TEMP/mirror-key"
+            hosts="$RUNNER_TEMP/mirror-hosts"
+            trap 'rm -f "$key"' EXIT
+            (umask 077; printf '%s\n' "$MIRROR_DEPLOY_KEY" > "$key")
+            gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$hosts"
+            export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
+            export TAG_REMOTE="git@github.com:$GITHUB_REPOSITORY.git"
+          fi
+          unset MIRROR_DEPLOY_KEY
           bash .github/scripts/mirror-releases.sh
