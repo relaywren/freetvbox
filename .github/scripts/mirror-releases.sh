@@ -56,6 +56,10 @@ mirror_release() {
       --notes-file "$dir/notes.md" "${flags[@]}" || return 1
     fork_id=$(fork_release_id "$tag") || return 1
     echo "$tag: release added"
+  elif [ "$(gh api "repos/$FORK/releases/$fork_id" --jq .prerelease)" != "$prerelease" ]; then
+    # Upstream promotes a pre-release to a full release once it's ready.
+    gh release edit "$tag" -R "$FORK" "--prerelease=$prerelease" >/dev/null || return 1
+    echo "$tag: pre-release label set to $prerelease"
   fi
 
   have=$(assets "$FORK" "$fork_id") || return 1
